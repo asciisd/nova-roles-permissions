@@ -24,10 +24,16 @@ class CreateCrudPermissionsCommand extends Command
             return self::FAILURE;
         }
 
-        $models = $this->option('all') ? CrudPermissions::models() : $this->resolveAll($names);
+        $models = $this->option('all') ? $this->allModels() : $this->resolveAll($names);
 
         if ($models === null) {
             return self::FAILURE;
+        }
+
+        if ($models === []) {
+            $this->info('No models are offered for CRUD permissions.');
+
+            return self::SUCCESS;
         }
 
         foreach ($models as $model) {
@@ -37,6 +43,35 @@ class CreateCrudPermissionsCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Every offered model; null after reporting colliding basenames.
+     *
+     * @return array<int, class-string>|null
+     */
+    private function allModels(): ?array
+    {
+        $models = CrudPermissions::models();
+        $byBasename = [];
+
+        foreach ($models as $model) {
+            $byBasename[class_basename($model)][] = $model;
+        }
+
+        $collisions = array_filter($byBasename, static fn (array $group): bool => count($group) > 1);
+
+        if ($collisions === []) {
+            return $models;
+        }
+
+        foreach ($collisions as $basename => $group) {
+            $this->error(sprintf('"%s" is shared by: %s.', $basename, implode(', ', $group)));
+        }
+
+        $this->error('Name these models explicitly by their full class name instead of using --all.');
+
+        return null;
     }
 
     /**

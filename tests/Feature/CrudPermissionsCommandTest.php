@@ -70,3 +70,23 @@ it('refuses an ambiguous basename and asks for the class', function (): void {
 
     $this->artisan('nova-roles-permissions:crud', ['models' => [OtherWidget::class]])->assertExitCode(0);
 });
+
+it('refuses --all when basenames collide and creates nothing', function (): void {
+    config(['nova-roles-permissions.crud.models' => [Widget::class, OtherWidget::class, Gadget::class]]);
+
+    $this->artisan('nova-roles-permissions:crud', ['--all' => true])
+        ->expectsOutputToContain('Widget')
+        ->expectsOutputToContain(OtherWidget::class)
+        ->expectsOutputToContain('explicitly')
+        ->assertExitCode(1);
+
+    expect(Permission::count())->toBe(0);
+});
+
+it('notes when --all has no offered models', function (): void {
+    config(['nova-roles-permissions.crud.models' => []]);
+
+    $this->artisan('nova-roles-permissions:crud', ['--all' => true])
+        ->expectsOutput('No models are offered for CRUD permissions.')
+        ->assertExitCode(0);
+});
