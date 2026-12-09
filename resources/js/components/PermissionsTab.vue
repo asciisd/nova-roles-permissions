@@ -12,6 +12,7 @@
             :aria-label="__('Name')"
           />
           <input
+            v-if="supportsGroup"
             v-model="single.group"
             class="form-control form-input form-control-bordered rp-input"
             type="text"
@@ -19,7 +20,7 @@
             :aria-label="__('Group')"
             list="rp-groups"
           />
-          <datalist id="rp-groups"><option v-for="name in groupNames" :key="name" :value="name" /></datalist>
+          <datalist v-if="supportsGroup" id="rp-groups"><option v-for="name in groupNames" :key="name" :value="name" /></datalist>
           <Button type="submit" :disabled="!single.name.trim()" :loading="creating" :label="__('Save and clear cache')" />
         </div>
       </form>
@@ -82,6 +83,7 @@ export default {
       loading: true,
       groups: [],
       generateCommand: null,
+      supportsGroup: false,
       search: '',
       single: { name: '', group: '' },
       creating: false,
@@ -116,6 +118,7 @@ export default {
 
         this.groups = data.groups
         this.generateCommand = data.generate_command
+        this.supportsGroup = data.supports_group === true
       } catch (error) {
         reportFailure(error, this.__('Something went wrong.'))
       } finally {
@@ -127,7 +130,7 @@ export default {
       const payload = { name: this.single.name.trim() }
       const group = this.single.group.trim()
 
-      if (group !== '') {
+      if (this.supportsGroup && group !== '') {
         payload.group = group
       }
 

@@ -32,6 +32,7 @@ class GeneratePermissionsController
             $exitCode = Artisan::call($command);
             $output = Artisan::output();
         } catch (Throwable $exception) {
+            report($exception);
             $registrar->forgetCachedPermissions();
 
             return $this->failed($exception->getMessage());

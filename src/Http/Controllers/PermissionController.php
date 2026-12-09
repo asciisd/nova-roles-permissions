@@ -21,6 +21,7 @@ class PermissionController
         return response()->json([
             'groups' => PermissionCatalog::groups(),
             'generate_command' => is_string($command) ? $command : null,
+            'supports_group' => $this->supportsGroup(),
         ]);
     }
 
@@ -31,19 +32,28 @@ class PermissionController
             'guard_name' => NovaRolesPermissions::guard(),
         ];
 
-        $permissionClass = NovaRolesPermissions::permissionClass();
-        $model = new $permissionClass;
-
-        if ($request->filled('group') && Schema::connection($model->getConnectionName())->hasColumn($model->getTable(), 'group')) {
+        if ($request->filled('group') && $this->supportsGroup()) {
             $attributes['group'] = $request->string('group')->toString();
         }
 
-        $permission = $model->forceFill($attributes);
+        $permissionClass = NovaRolesPermissions::permissionClass();
+        $permission = (new $permissionClass)->forceFill($attributes);
         $permission->save();
 
         $registrar->forgetCachedPermissions();
         PermissionCreated::dispatch($request->user(NovaRolesPermissions::guard()), $permission);
 
         return response()->json(['name' => $permission->getAttribute('name')], 201);
+    }
+
+    /**
+     * Whether the permissions table has the optional `group` column.
+     */
+    private function supportsGroup(): bool
+    {
+        $permissionClass = NovaRolesPermissions::permissionClass();
+        $model = new $permissionClass;
+
+        return Schema::connection($model->getConnectionName())->hasColumn($model->getTable(), 'group');
     }
 }

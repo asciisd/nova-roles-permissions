@@ -8,6 +8,7 @@ use Illuminate\Cache\CacheManager;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
@@ -31,6 +32,16 @@ it('lists permission groups and the generate command', function (): void {
     $this->actingAs($this->admin)->getJson(PERMISSIONS_URL)->assertOk()
         ->assertJsonCount(1, 'groups')
         ->assertJsonPath('generate_command', 'fixture:done');
+});
+
+it('reports whether permissions support a group', function (): void {
+    $this->actingAs($this->admin)->getJson(PERMISSIONS_URL)->assertOk()->assertJsonPath('supports_group', false);
+
+    Schema::table('permissions', static function (Blueprint $table): void {
+        $table->string('group')->nullable();
+    });
+
+    $this->actingAs($this->admin)->getJson(PERMISSIONS_URL)->assertOk()->assertJsonPath('supports_group', true);
 });
 
 it('creates a permission', function (): void {
@@ -118,6 +129,7 @@ it('reports a failing command', function (): void {
 
 it('reports a command that throws', function (): void {
     Event::fake([PermissionsGenerated::class]);
+    Exceptions::fake();
     $this->app[Kernel::class]->registerCommand(new ThrowingCommand);
     config()->set('nova-roles-permissions.generate_command', 'fixture:throw');
 
@@ -127,6 +139,7 @@ it('reports a command that throws', function (): void {
         ->assertJsonPath('output', 'boom');
 
     Event::assertNotDispatched(PermissionsGenerated::class);
+    Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getMessage() === 'boom');
 });
 
 it('forgets the permission cache after creating a permission', function (): void {
