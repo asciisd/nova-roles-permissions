@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addedRestricted, applySelectAll, groupByModule, namesIn, visibleGroups } from './filters'
+import { addedRestricted, applySelectAll, crudNames, groupByModule, namesIn, visibleGroups } from './filters'
 
 const groups = [
   {
@@ -69,5 +69,16 @@ describe('addedRestricted', () => {
 
   it('ignores a newly granted permission that is not restricted', () => {
     expect(addedRestricted(groups, [], ['viewA'])).toEqual([])
+  })
+})
+
+describe('crudNames', () => {
+  it('appends the class basename to each ability', () => {
+    expect(crudNames(['view', 'delete'], 'Domain\\Billing\\Invoice')).toEqual(['viewInvoice', 'deleteInvoice'])
+  })
+
+  it('is empty without a model', () => {
+    expect(crudNames(['view'], '')).toEqual([])
+    expect(crudNames(['view'], null)).toEqual([])
   })
 })

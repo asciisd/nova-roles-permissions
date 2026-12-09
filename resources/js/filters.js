@@ -78,3 +78,14 @@ export function addedRestricted(groups, saved, selected) {
     .filter((permission) => permission.restricted && after.has(permission.name) && !before.has(permission.name))
     .map((permission) => permission.name)
 }
+
+/**
+ * The permission names a CRUD form would create for `model`, the class
+ * basename appended to each ability. Display only: the server builds the real
+ * names.
+ */
+export function crudNames(abilities, model) {
+  const basename = String(model ?? '').split('\\').pop()
+
+  return basename === '' ? [] : abilities.map((ability) => ability + basename)
+}

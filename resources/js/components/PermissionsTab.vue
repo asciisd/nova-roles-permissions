@@ -26,6 +26,19 @@
       </form>
     </Card>
 
+    <Card v-if="crud.models.length" class="rp-panel">
+      <strong>{{ __('Add CRUD permissions for a model') }}</strong>
+      <form @submit.prevent="createCrud">
+        <div class="rp-bar" style="margin-top: .5rem">
+          <SelectControl v-model="crudModel" class="rp-input" :options="crudOptions" :aria-label="__('Model')">
+            <option value="">{{ __('Choose a model') }}</option>
+          </SelectControl>
+          <Button type="submit" :disabled="!crudModel" :loading="creatingCrud" :label="__('Save and clear cache')" />
+        </div>
+        <p v-if="crudPreview.length" class="rp-muted">{{ crudPreview.join(', ') }}</p>
+      </form>
+    </Card>
+
     <Card class="rp-panel">
       <div class="rp-bar">
         <IndexSearchInput v-model="search" class="rp-search" />
@@ -69,7 +82,7 @@
 import { Button } from 'laravel-nova-ui'
 import { API } from '../api'
 import { reportFailure } from '../errors'
-import { visibleGroups } from '../filters'
+import { crudNames, visibleGroups } from '../filters'
 import { vTruncated } from '../truncated'
 import PermissionTree from './PermissionTree.vue'
 
@@ -83,6 +96,9 @@ export default {
       loading: true,
       groups: [],
       generateCommand: null,
+      crud: { abilities: [], models: [] },
+      crudModel: '',
+      creatingCrud: false,
       supportsGroup: false,
       search: '',
       single: { name: '', group: '' },
@@ -95,6 +111,17 @@ export default {
   computed: {
     visible() {
       return visibleGroups(this.groups, [], 'all', this.search)
+    },
+
+    crudOptions() {
+      return this.crud.models.map((model) => ({
+        value: model.class,
+        label: this.__(':name (:missing missing)', { name: model.name, missing: String(model.missing) }),
+      }))
+    },
+
+    crudPreview() {
+      return crudNames(this.crud.abilities, this.crudModel)
     },
 
     // Stored group names for the datalist.
@@ -118,6 +145,7 @@ export default {
 
         this.groups = data.groups
         this.generateCommand = data.generate_command
+        this.crud = data.crud ?? { abilities: [], models: [] }
         this.supportsGroup = data.supports_group === true
       } catch (error) {
         reportFailure(error, this.__('Something went wrong.'))
@@ -145,6 +173,26 @@ export default {
         reportFailure(error, this.__('Something went wrong.'))
       } finally {
         this.creating = false
+      }
+    },
+
+    async createCrud() {
+      this.creatingCrud = true
+
+      try {
+        const { data } = await Nova.request().post(`${API}/permissions/crud`, { model: this.crudModel })
+        this.crudModel = ''
+        Nova.success(
+          this.__('Created :created, skipped :skipped', {
+            created: String(data.created.length),
+            skipped: String(data.skipped.length),
+          }),
+        )
+        await this.load()
+      } catch (error) {
+        reportFailure(error, this.__('Something went wrong.'))
+      } finally {
+        this.creatingCrud = false
       }
     },
 
