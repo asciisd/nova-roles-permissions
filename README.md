@@ -122,6 +122,47 @@ class DottedPermissionGrouper implements PermissionGrouper
 }
 ```
 
+## CRUD permissions per model
+
+Per-model permissions are named `{ability}{ModelBasename}`, for example `viewAnyInvoice` or `deleteInvoice`, matching Laravel policy method names. Configure them under `crud`:
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `crud.abilities` | `viewAny`, `view`, `create`, `update`, `delete`, `restore`, `forceDelete` | Abilities created for each model. |
+| `crud.models` | `[]` | Model classes offered for CRUD permissions. |
+| `crud.discover` | `null` | Also offer every concrete Eloquent model in a directory: `['path' => app_path('Models'), 'namespace' => 'App\\Models\\']`. |
+
+When at least one model is offered, the Permissions tab shows "Add CRUD permissions for a model": pick a model (the label shows how many of its permissions are missing), check the preview and save. Existing permissions are skipped. `POST permissions/crud` with `{model}` does the same and answers 201 `{created, skipped}`, 422 when the model is not offered and 403 when the Gate fails.
+
+From the command line:
+
+```bash
+php artisan nova-roles-permissions:crud Invoice Customer
+php artisan nova-roles-permissions:crud --all
+```
+
+The command refuses a basename shared by two offered models (also with `--all`), because both would map to the same permission names.
+
+Use `CrudPermissions::name()` in your own code, for example in a Nova base resource, so the names never drift:
+
+```php
+namespace App\Nova;
+
+use Asciisd\NovaRolesPermissions\Support\CrudPermissions;
+use Illuminate\Http\Request;
+use Laravel\Nova\Resource as NovaResource;
+
+abstract class Resource extends NovaResource
+{
+    public static function authorizedToViewAny(Request $request): bool
+    {
+        return $request->user()->can(CrudPermissions::name('viewAny', static::$model));
+    }
+}
+```
+
+`CrudPermissions::namesFor($model)` returns every name for a model. With the default grouper these permissions group by model: `viewAnyInvoice` is "View Any" under "Invoice".
+
 ## Events
 
 Each successful change dispatches an event from `Asciisd\NovaRolesPermissions\Events`. `$actor` is the signed-in `Authenticatable`.
@@ -169,6 +210,7 @@ Routes live under `/nova-vendor/nova-roles-permissions`, behind Nova's API middl
 | DELETE | `roles/{role}/members/{user}` | Remove a member |
 | GET | `permissions` | List grouped permissions |
 | POST | `permissions` | Create a permission |
+| POST | `permissions/crud` | Create the CRUD permissions for an offered model |
 | POST | `permissions/generate` | Run `generate_command` |
 
 ### Limitations

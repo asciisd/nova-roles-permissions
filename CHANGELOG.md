@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 - 2026-12-10
+
+### Added
+
+- Per-model CRUD permissions named `{ability}{ModelBasename}`, configured under `crud` (`abilities`, `models`, `discover`).
+- "Add CRUD permissions for a model" form on the Permissions tab and the `POST permissions/crud` endpoint.
+- `nova-roles-permissions:crud` Artisan command.
+- `CrudPermissions` helper (`abilities()`, `name()`, `namesFor()`) for host apps.
+
 ## 1.0.0 - 2026-12-09
 
 ### Added
