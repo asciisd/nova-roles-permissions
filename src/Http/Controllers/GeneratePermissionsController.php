@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Spatie\Permission\PermissionRegistrar;
+use Throwable;
 
 class GeneratePermissionsController
 {
@@ -25,12 +26,31 @@ class GeneratePermissionsController
 
         abort_unless(is_string($command) && $command !== '', 404);
 
-        Artisan::call($command);
-        $output = Artisan::output();
+        $actor = $request->user(NovaRolesPermissions::guard());
 
+        try {
+            $exitCode = Artisan::call($command);
+            $output = Artisan::output();
+        } catch (Throwable $exception) {
+            $registrar->forgetCachedPermissions();
+
+            return $this->failed($exception->getMessage());
+        }
+
+        // The command may have written some permissions before failing.
         $registrar->forgetCachedPermissions();
-        PermissionsGenerated::dispatch($request->user(NovaRolesPermissions::guard()), $output);
+
+        if ($exitCode !== 0) {
+            return $this->failed($output);
+        }
+
+        PermissionsGenerated::dispatch($actor, $output);
 
         return response()->json(['output' => $output]);
+    }
+
+    private function failed(string $output): JsonResponse
+    {
+        return response()->json(['message' => 'The command failed.', 'output' => $output], 422);
     }
 }
