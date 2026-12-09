@@ -10,6 +10,7 @@ use Spatie\Permission\PermissionRegistrar;
 use Tests\Fixtures\CountingRegistrar;
 use Tests\Fixtures\Models\Gadget;
 use Tests\Fixtures\Models\Widget;
+use Tests\Fixtures\Other\Widget as OtherWidget;
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -76,6 +77,29 @@ it('resolves an offered model by class or basename', function (): void {
         ->and(CrudPermissions::resolve('Nope'))->toBeNull()
         ->and(CrudPermissions::resolve(Gadget::class))->toBeNull();
 });
+
+it('returns null for an ambiguous basename but resolves the full class name', function (): void {
+    config(['nova-roles-permissions.crud.models' => [Widget::class, OtherWidget::class]]);
+
+    expect(CrudPermissions::resolve('Widget'))->toBeNull()
+        ->and(CrudPermissions::resolve(Widget::class))->toBe(Widget::class)
+        ->and(CrudPermissions::resolve(OtherWidget::class))->toBe(OtherWidget::class);
+});
+
+it('falls back to the default abilities for a crud block without abilities', function (): void {
+    config(['nova-roles-permissions.crud' => ['models' => [Widget::class]]]);
+
+    $result = CrudPermissions::create(Widget::class);
+
+    expect(CrudPermissions::abilities())->toBe(CRUD_ABILITIES)
+        ->and($result['created'])->toHaveCount(7);
+});
+
+it('falls back to the default abilities when they are null, empty or malformed', function (mixed $value): void {
+    config(['nova-roles-permissions.crud.abilities' => $value]);
+
+    expect(CrudPermissions::abilities())->toBe(CRUD_ABILITIES);
+})->with([[null], [[]], ['view'], [[['view']]], [['view', '']]]);
 
 it('creates missing permissions once on the configured guard', function (): void {
     config(['nova-roles-permissions.guard' => 'api']);

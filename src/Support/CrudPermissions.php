@@ -16,12 +16,29 @@ use Spatie\Permission\PermissionRegistrar;
 class CrudPermissions
 {
     /**
+     * @var array<int, string>
+     */
+    public const DEFAULT_ABILITIES = ['viewAny', 'view', 'create', 'update', 'delete', 'restore', 'forceDelete'];
+
+    /**
+     * The configured abilities, or the defaults when `crud.abilities` is
+     * missing, empty or not a list of non-empty strings.
+     *
      * @return array<int, string>
      */
     public static function abilities(): array
     {
-        /** @var array<int, string> $abilities */
-        $abilities = NovaRolesPermissions::config('crud.abilities', []);
+        $abilities = NovaRolesPermissions::config('crud.abilities');
+
+        if (! is_array($abilities) || $abilities === []) {
+            return self::DEFAULT_ABILITIES;
+        }
+
+        foreach ($abilities as $ability) {
+            if (! is_string($ability) || $ability === '') {
+                return self::DEFAULT_ABILITIES;
+            }
+        }
 
         return array_values($abilities);
     }
@@ -70,6 +87,7 @@ class CrudPermissions
 
     /**
      * The offered class-string for a class-string or basename, if any.
+     * Null when a basename matches more than one offered model.
      *
      * @return class-string<Model>|null
      */
@@ -77,13 +95,19 @@ class CrudPermissions
     {
         $needle = ltrim($classOrBasename, '\\');
 
+        $matches = [];
+
         foreach (static::models() as $model) {
-            if ($model === $needle || class_basename($model) === $needle) {
+            if ($model === $needle) {
                 return $model;
+            }
+
+            if (class_basename($model) === $needle) {
+                $matches[] = $model;
             }
         }
 
-        return null;
+        return count($matches) === 1 ? $matches[0] : null;
     }
 
     /**

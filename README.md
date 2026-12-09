@@ -132,6 +132,8 @@ Per-model permissions are named `{ability}{ModelBasename}`, for example `viewAny
 | `crud.models` | `[]` | Model classes offered for CRUD permissions. |
 | `crud.discover` | `null` | Also offer every concrete Eloquent model in a directory: `['path' => app_path('Models'), 'namespace' => 'App\\Models\\']`. |
 
+A partial `crud` block (for example only `models`) falls back to the default abilities.
+
 When at least one model is offered, the Permissions tab shows "Add CRUD permissions for a model": pick a model (the label shows how many of its permissions are missing), check the preview and save. Existing permissions are skipped. `POST permissions/crud` with `{model}` does the same and answers 201 `{created, skipped}`, 422 when the model is not offered and 403 when the Gate fails.
 
 From the command line:
@@ -156,7 +158,7 @@ abstract class Resource extends NovaResource
 {
     public static function authorizedToViewAny(Request $request): bool
     {
-        return $request->user()->can(CrudPermissions::name('viewAny', static::$model));
+        return $request->user()?->can(CrudPermissions::name('viewAny', static::$model)) ?? false;
     }
 }
 ```
