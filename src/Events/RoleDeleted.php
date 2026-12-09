@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Asciisd\NovaRolesPermissions\Events;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Foundation\Events\Dispatchable;
+
+class RoleDeleted
+{
+    use Dispatchable;
+
+    public function __construct(public Authenticatable $actor, public string $name) {}
+}
