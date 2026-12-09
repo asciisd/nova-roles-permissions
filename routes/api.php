@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Asciisd\NovaRolesPermissions\Http\Controllers\RoleController;
+use Asciisd\NovaRolesPermissions\Http\Controllers\RolePermissionController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,3 +20,4 @@ Route::get('roles', [RoleController::class, 'index']);
 Route::post('roles', [RoleController::class, 'store']);
 Route::put('roles/{role}', [RoleController::class, 'update'])->whereNumber('role');
 Route::delete('roles/{role}', [RoleController::class, 'destroy'])->whereNumber('role');
+Route::put('roles/{role}/permissions', [RolePermissionController::class, 'update'])->whereNumber('role');
