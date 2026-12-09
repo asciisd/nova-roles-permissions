@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Asciisd\NovaRolesPermissions\Http\Controllers\GeneratePermissionsController;
+use Asciisd\NovaRolesPermissions\Http\Controllers\PermissionController;
 use Asciisd\NovaRolesPermissions\Http\Controllers\RoleController;
 use Asciisd\NovaRolesPermissions\Http\Controllers\RoleMemberController;
 use Asciisd\NovaRolesPermissions\Http\Controllers\RolePermissionController;
@@ -24,3 +26,6 @@ Route::delete('roles/{role}', [RoleController::class, 'destroy'])->whereNumber('
 Route::put('roles/{role}/permissions', [RolePermissionController::class, 'update'])->whereNumber('role');
 Route::post('roles/{role}/members', [RoleMemberController::class, 'store'])->whereNumber('role');
 Route::delete('roles/{role}/members/{user}', [RoleMemberController::class, 'destroy'])->whereNumber(['role', 'user']);
+Route::get('permissions', [PermissionController::class, 'index']);
+Route::post('permissions', [PermissionController::class, 'store']);
+Route::post('permissions/generate', GeneratePermissionsController::class);
