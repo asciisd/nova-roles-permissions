@@ -28,4 +28,5 @@ Route::post('roles/{role}/members', [RoleMemberController::class, 'store'])->whe
 Route::delete('roles/{role}/members/{user}', [RoleMemberController::class, 'destroy'])->whereNumber(['role', 'user']);
 Route::get('permissions', [PermissionController::class, 'index']);
 Route::post('permissions', [PermissionController::class, 'store']);
+Route::post('permissions/crud', [PermissionController::class, 'storeCrud']);
 Route::post('permissions/generate', GeneratePermissionsController::class);

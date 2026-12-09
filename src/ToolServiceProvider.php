@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Asciisd\NovaRolesPermissions;
 
+use Asciisd\NovaRolesPermissions\Console\CreateCrudPermissionsCommand;
 use Asciisd\NovaRolesPermissions\Http\Middleware\Authorize;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -24,6 +25,8 @@ class ToolServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/nova-roles-permissions.php' => config_path('nova-roles-permissions.php'),
             ], 'nova-roles-permissions-config');
+
+            $this->commands([CreateCrudPermissionsCommand::class]);
         }
 
         $this->app->booted(function (): void {
