@@ -12,11 +12,12 @@ trait ResolvesRole
     /**
      * A role of the managed guard; 404 for any other guard.
      */
-    protected function role(int $roleId): Model
+    protected function role(int $roleId, bool $lock = false): Model
     {
         /** @var Model */
         return NovaRolesPermissions::roleClass()::query()
             ->where('guard_name', NovaRolesPermissions::guard())
+            ->when($lock, static fn ($query) => $query->lockForUpdate())
             ->findOrFail($roleId);
     }
 

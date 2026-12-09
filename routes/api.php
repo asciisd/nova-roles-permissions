@@ -17,5 +17,5 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('roles', [RoleController::class, 'index']);
 Route::post('roles', [RoleController::class, 'store']);
-Route::patch('roles/{role}', [RoleController::class, 'update'])->whereNumber('role');
+Route::put('roles/{role}', [RoleController::class, 'update'])->whereNumber('role');
 Route::delete('roles/{role}', [RoleController::class, 'destroy'])->whereNumber('role');

@@ -78,7 +78,7 @@ it('renames a custom role', function (): void {
     Event::fake([RoleRenamed::class]);
     $role = Role::create(['name' => 'old', 'guard_name' => 'web']);
 
-    $this->actingAs($this->admin)->patchJson(ROLES_URL.'/'.$role->id, ['name' => 'new'])
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$role->id, ['name' => 'new'])
         ->assertOk()->assertJson(['id' => $role->id, 'name' => 'new']);
 
     expect($role->fresh()->name)->toBe('new');
@@ -88,14 +88,14 @@ it('renames a custom role', function (): void {
 it('allows keeping the same name on rename', function (): void {
     $role = Role::create(['name' => 'same', 'guard_name' => 'web']);
 
-    $this->actingAs($this->admin)->patchJson(ROLES_URL.'/'.$role->id, ['name' => 'same'])->assertOk();
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$role->id, ['name' => 'same'])->assertOk();
 });
 
 it('refuses renaming a system role', function (): void {
     config()->set('nova-roles-permissions.system_roles', ['core']);
     $role = Role::create(['name' => 'core', 'guard_name' => 'web']);
 
-    $this->actingAs($this->admin)->patchJson(ROLES_URL.'/'.$role->id, ['name' => 'x'])
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$role->id, ['name' => 'x'])
         ->assertForbidden()->assertJsonPath('message', 'Built-in roles cannot be renamed or deleted.');
 });
 
@@ -103,7 +103,7 @@ it('refuses renaming a locked role', function (): void {
     config()->set('nova-roles-permissions.locked_roles', ['owner']);
     $role = Role::create(['name' => 'owner', 'guard_name' => 'web']);
 
-    $this->actingAs($this->admin)->patchJson(ROLES_URL.'/'.$role->id, ['name' => 'x'])
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$role->id, ['name' => 'x'])
         ->assertForbidden()->assertJsonPath('message', 'This role is locked.');
 });
 
@@ -130,7 +130,7 @@ it('refuses deleting a role with members', function (): void {
 it('404s for a role on another guard', function (): void {
     $role = Role::create(['name' => 'elsewhere', 'guard_name' => 'api']);
 
-    $this->actingAs($this->admin)->patchJson(ROLES_URL.'/'.$role->id, ['name' => 'x'])->assertNotFound();
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$role->id, ['name' => 'x'])->assertNotFound();
     $this->actingAs($this->admin)->deleteJson(ROLES_URL.'/'.$role->id)->assertNotFound();
 });
 

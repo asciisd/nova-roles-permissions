@@ -101,14 +101,22 @@ class RoleController
 
     public function destroy(Request $request, int $role, PermissionRegistrar $registrar): JsonResponse
     {
-        $editable = $this->customRole($role);
+        $this->customRole($role);
 
-        if (DB::table((string) config('permission.table_names.model_has_roles'))->where('role_id', $editable->getKey())->exists()) {
-            abort(422, 'Remove the members from this role before deleting it.');
-        }
+        // Check and delete under a row lock so a member assigned in between
+        // cannot be silently detached by the delete.
+        $name = DB::transaction(function () use ($role): string {
+            $locked = $this->role($role, lock: true);
 
-        $name = (string) $editable->getAttribute('name');
-        $editable->delete();
+            if (DB::table((string) config('permission.table_names.model_has_roles'))->where('role_id', $locked->getKey())->exists()) {
+                abort(422, 'Remove the members from this role before deleting it.');
+            }
+
+            $name = (string) $locked->getAttribute('name');
+            $locked->delete();
+
+            return $name;
+        });
 
         $registrar->forgetCachedPermissions();
         RoleDeleted::dispatch($request->user(NovaRolesPermissions::guard()), $name);
