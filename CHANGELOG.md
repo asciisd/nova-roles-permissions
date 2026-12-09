@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 - 2026-12-10
+
+### Changed
+
+- README screenshots of the Roles tab, the role permission editor and the CRUD form.
+
 ## 1.1.0 - 2026-12-10
 
 ### Added
