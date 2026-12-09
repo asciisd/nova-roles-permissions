@@ -10,4 +10,6 @@
 - Pluggable permission grouping via the `PermissionGrouper` contract.
 - Optional permission generate command button.
 - Events for every change (roles, permissions, members, generation).
-- Support for Spatie laravel-permission v6 and v7.
+- Refuses permission syncs, renames and member removals that would remove the actor's own access (rolled back, 422).
+- The guard defaults to Nova's guard (`nova.guard`), then `auth.defaults.guard`.
+- Support for Laravel 11, 12 and 13 and Spatie laravel-permission v6 and v7 (test suite run against Laravel 11 + Spatie 6.2/6.25, Laravel 12 + Spatie 6.25/7.4 and Laravel 13 + Spatie 6.25/7.4).

@@ -1,0 +1,10 @@
+# Keep development files out of the Composer dist archive. /dist is the
+# compiled bundle Nova loads at runtime, so it must ship.
+/tests              export-ignore
+/resources/js       export-ignore
+/vite.config.js     export-ignore
+/package.json       export-ignore
+/package-lock.json  export-ignore
+/phpunit.xml        export-ignore
+/.gitignore         export-ignore
+/.gitattributes     export-ignore

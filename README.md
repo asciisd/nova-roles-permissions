@@ -24,6 +24,7 @@ In `app/Providers/NovaServiceProvider.php`:
 
 ```php
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
+use Illuminate\Http\Request;
 use Laravel\Nova\Nova;
 
 public function tools(): array
@@ -36,7 +37,9 @@ public function tools(): array
 }
 ```
 
-Resolve the user with `Nova::user($request)`: Nova boots tools before it sets the default guard, so `$request->user()` can be empty there.
+The Gate ability (see [Authorization](#authorization)) always applies to the tool, its menu item, its page and its API. `canSee()` is optional and can only restrict further: a user must pass both. Plain `new NovaRolesPermissions` is enough when the Gate is all you need.
+
+Resolve the user with `Nova::user($request)`: Nova boots tools before it sets the default guard, so `$request->user()` can be empty there. The package itself resolves the user from its `guard`, which defaults to Nova's guard (`nova.guard`), so it sees the same user at boot, in the menu and in the API.
 
 The tool adds its own sidebar entry when your app uses Nova's default menu. If you build a custom main menu (`Nova::mainMenu()`), add the section yourself:
 
@@ -57,6 +60,9 @@ Gate::define('manageRolesAndPermissions', fn ($user) => $user->hasRole('super-ad
 ```
 
 > **Security note.** Anyone who can open this tool can assign any role to any user, including themselves, and can edit what every role may do. Grant the ability only to your top-level role.
+>
+> - Prefer a role-based Gate (`hasRole('super-admin')`) over a permission-based one, and list that role in `system_roles` so it cannot be renamed or deleted (or in `locked_roles` to make it fully read-only).
+> - The package refuses changes that would remove your own access: a permission sync, a rename or a member removal after which you would no longer pass the Gate is rolled back with a 422 ("This change would remove your own access to roles and permissions."). You also cannot remove yourself from a role.
 
 ## Configuration
 
@@ -64,9 +70,9 @@ Gate::define('manageRolesAndPermissions', fn ($user) => $user->hasRole('super-ad
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `guard` | `null` | Spatie guard to manage and to resolve the user from. `null` uses `auth.defaults.guard`. |
-| `user_model` | `null` | Model listed as role members (must use `HasRoles`). `null` uses the guard's provider model. |
-| `user_title` | `'name'` | Attribute shown as a member's title. `email` is the subtitle when present. |
+| `guard` | `null` | Spatie guard to manage and to resolve the user from. `null` uses Nova's guard (`nova.guard`), then `auth.defaults.guard`. |
+| `user_model` | `null` | Model listed as role members (must use `HasRoles`). `null` uses the guard's provider model; an exception names this key when neither resolves. |
+| `user_title` | `'name'` | Attribute shown as a member's title. `email` is the subtitle when present. Members and candidates are sorted by it in SQL, so it must be a real column, not an accessor. |
 | `ability` | `'manageRolesAndPermissions'` | Gate ability that authorizes the tool. |
 | `system_roles` | `[]` | Role names that cannot be renamed or deleted. Permissions and members stay editable. |
 | `locked_roles` | `[]` | Role names shown read-only: no rename, delete, permission or member changes. |
@@ -74,7 +80,7 @@ Gate::define('manageRolesAndPermissions', fn ($user) => $user->hasRole('super-ad
 | `permission_name_pattern` | `/^[a-z][A-Za-z0-9.\-_]*$/` | Validation pattern for new permission names. |
 | `grouper` | `DefaultPermissionGrouper::class` | Class implementing `PermissionGrouper`. |
 | `generate_command` | `null` | Artisan command name. When set, the Permissions tab shows a "Run <command>" button. |
-| `member_scope` | `null` | Invokable class `(Builder $query): void` limiting who can be added to a role. |
+| `member_scope` | `null` | Invokable class `(Builder $query): void` limiting who can be added to a role. The roles page lists every user this query returns as a candidate, so use it (or a dedicated admin `user_model`) when your user table is large. |
 | `menu` | `['label' => 'Roles & Permissions', 'icon' => 'shield-check']` | Sidebar entry. |
 
 ### System vs. locked roles
@@ -83,7 +89,16 @@ A system role keeps its name (your code depends on it) but stays editable otherw
 
 ### Generate command
 
-Set `generate_command` to an Artisan command that syncs your permissions (for example `permissions:generate`). The Permissions tab then offers a run button, and the command output is returned to the page.
+Set `generate_command` to an Artisan command that syncs your permissions (for example `permissions:generate`). The Permissions tab then offers a run button, and the command output is returned to the page. The command runs without arguments or options.
+
+`POST permissions/generate` answers:
+
+| Status | Body | When |
+| --- | --- | --- |
+| 200 | `{output}` | The command exited with 0. |
+| 422 | `{message, output}` | The command exited non-zero or threw (a thrown exception is also reported to your exception handler). |
+| 404 | | `generate_command` is not configured. |
+| 403 | | The user fails the Gate. |
 
 ## Permission grouping
 
@@ -155,6 +170,11 @@ Routes live under `/nova-vendor/nova-roles-permissions`, behind Nova's API middl
 | GET | `permissions` | List grouped permissions |
 | POST | `permissions` | Create a permission |
 | POST | `permissions/generate` | Run `generate_command` |
+
+### Limitations
+
+- User keys must be integers: the member routes only match numeric ids and `user_id` is validated as an integer. UUID or ULID user keys are not supported.
+- The optional "Group" field for new permissions is shown only when your permissions table has a `group` column.
 
 ## Building assets
 
