@@ -2,6 +2,20 @@
 
 A Laravel Nova 5 tool for managing [spatie/laravel-permission](https://github.com/spatie/laravel-permission) roles, role permissions and role members from one page. It is generic: it never references an app model, and it defines no Gate ability, so access is denied until you define one.
 
+## Screenshots
+
+**Roles**: search, create and rename roles, and add or remove members.
+
+![Roles tab](https://raw.githubusercontent.com/asciisd/nova-roles-permissions/main/art/roles.png)
+
+**Role permissions**: tick permissions per group. Here `finance` can view and update invoices but not delete them.
+
+![Editing a role's permissions](https://raw.githubusercontent.com/asciisd/nova-roles-permissions/main/art/role-permissions.png)
+
+**Permissions**: add a single permission, or the full CRUD set for a model with a preview of the names.
+
+![Permissions tab with the CRUD form](https://raw.githubusercontent.com/asciisd/nova-roles-permissions/main/art/crud-permissions.png)
+
 ## Requirements
 
 - PHP ^8.2
