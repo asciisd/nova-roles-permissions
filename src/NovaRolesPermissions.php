@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Gate;
 use Laravel\Nova\Menu\MenuSection;
 use Laravel\Nova\Nova;
 use Laravel\Nova\Tool;
+use RuntimeException;
 use Spatie\Permission\PermissionRegistrar;
 
 class NovaRolesPermissions extends Tool
@@ -29,11 +30,13 @@ class NovaRolesPermissions extends Tool
 
     /**
      * The guard whose roles and permissions are managed and whose user is
-     * checked.
+     * checked. Unset, it follows Nova's own guard (as `Util::userGuard()`
+     * does), so the answer does not change once Nova's Authenticate
+     * middleware switches the default guard mid-request.
      */
     public static function guard(): string
     {
-        return (string) (static::config('guard') ?? config('auth.defaults.guard'));
+        return (string) (static::config('guard') ?? config('nova.guard') ?? config('auth.defaults.guard'));
     }
 
     /**
@@ -43,9 +46,19 @@ class NovaRolesPermissions extends Tool
      */
     public static function userModel(): string
     {
-        $provider = config('auth.guards.'.static::guard().'.provider');
+        $guard = static::guard();
+        $provider = config("auth.guards.{$guard}.provider");
+        $model = static::config('user_model') ?? ($provider === null ? null : config("auth.providers.{$provider}.model"));
 
-        return static::config('user_model') ?? config("auth.providers.{$provider}.model");
+        if (! is_string($model) || $model === '') {
+            throw new RuntimeException(sprintf(
+                'Unable to resolve the user model: set `nova-roles-permissions.user_model`, or give the `%s` guard an auth provider (auth.guards.%s.provider) with a model (auth.providers.<provider>.model).',
+                $guard,
+                $guard,
+            ));
+        }
+
+        return $model;
     }
 
     /**
@@ -102,9 +115,13 @@ class NovaRolesPermissions extends Tool
         return config("nova-roles-permissions.{$key}", $default);
     }
 
+    /**
+     * The Gate always applies; a `canSee()` callback can only restrict further.
+     */
     public function authorize(Request $request): bool
     {
-        return static::authorizedFor($request->user(static::guard()));
+        return $this->authorizedToSee($request)
+            && static::authorizedFor($request->user(static::guard()));
     }
 
     public function menu(Request $request): MenuSection

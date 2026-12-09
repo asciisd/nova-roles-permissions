@@ -13,7 +13,7 @@ return [
     |
     | The Spatie guard whose roles and permissions this tool manages. The
     | signed-in user is also resolved from this guard. `null` falls back to
-    | `auth.defaults.guard` at runtime.
+    | Nova's guard (`nova.guard`), then `auth.defaults.guard`, at runtime.
     |
     */
 

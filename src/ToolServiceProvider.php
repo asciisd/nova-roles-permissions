@@ -8,6 +8,7 @@ use Asciisd\NovaRolesPermissions\Http\Middleware\Authorize;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Nova\Http\Middleware\Authenticate;
+use Laravel\Nova\Http\Middleware\Authorize as NovaAuthorize;
 use Laravel\Nova\Nova;
 
 class ToolServiceProvider extends ServiceProvider
@@ -41,8 +42,9 @@ class ToolServiceProvider extends ServiceProvider
             ->group(__DIR__.'/../routes/api.php');
 
         // Nova registers no page route for a tool; without this the sidebar
-        // link 404s.
-        Nova::router(['nova', Authenticate::class], 'roles-permissions')
+        // link 404s. Nova's Authorize enforces `viewNova`, as on Nova's own
+        // tool routes.
+        Nova::router(['nova', Authenticate::class, NovaAuthorize::class], 'roles-permissions')
             ->group(__DIR__.'/../routes/inertia.php');
     }
 }

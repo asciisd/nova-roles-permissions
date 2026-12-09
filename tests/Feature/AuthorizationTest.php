@@ -7,6 +7,7 @@ use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia;
+use Laravel\Nova\Nova;
 use Tests\Fixtures\User;
 
 /**
@@ -75,4 +76,36 @@ it('falls back to the default guard when none is configured', function (): void 
     config()->set('nova-roles-permissions.guard', null);
 
     expect(NovaRolesPermissions::guard())->toBe('web');
+});
+
+it("falls back to Nova's guard before the default guard", function (): void {
+    config()->set('nova-roles-permissions.guard', null);
+    config()->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+    config()->set('nova.guard', 'admin');
+
+    expect(NovaRolesPermissions::guard())->toBe('admin');
+});
+
+it('honours canSee on top of the Gate', function (): void {
+    $user = $this->createUser();
+    $this->defineAbility(static fn (User $user): bool => true);
+    $request = Request::create('/')->setUserResolver(static fn () => $user);
+
+    expect((new NovaRolesPermissions)->authorize($request))->toBeTrue()
+        ->and((new NovaRolesPermissions)->canSee(static fn (): bool => false)->authorize($request))->toBeFalse();
+});
+
+it('explains a missing user model', function (): void {
+    config()->set('nova-roles-permissions.user_model', null);
+    config()->set('auth.guards.web', ['driver' => 'token']);
+
+    NovaRolesPermissions::userModel();
+})->throws(RuntimeException::class, 'nova-roles-permissions.user_model');
+
+it("applies Nova's viewNova check to the page", function (): void {
+    $this->defineAbility(static fn (User $user): bool => true);
+    Nova::auth(static fn (): bool => false);
+    $this->withoutMix();
+
+    $this->actingAs($this->createUser())->get('/nova/roles-permissions')->assertForbidden();
 });
