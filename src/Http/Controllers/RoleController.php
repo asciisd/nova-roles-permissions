@@ -12,7 +12,6 @@ use Asciisd\NovaRolesPermissions\Http\Requests\StoreRoleRequest;
 use Asciisd\NovaRolesPermissions\Http\Requests\UpdateRoleRequest;
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
 use Asciisd\NovaRolesPermissions\Support\PermissionCatalog;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,11 +27,7 @@ class RoleController
         $userModel = NovaRolesPermissions::userModel();
         $titleAttribute = (string) NovaRolesPermissions::config('user_title', 'name');
 
-        $summary = static fn (Model $user): array => [
-            'id' => $user->getKey(),
-            'title' => $user->getAttribute($titleAttribute),
-            'subtitle' => $user->getAttribute('email'),
-        ];
+        $summary = NovaRolesPermissions::memberSummary(...);
 
         // Users load their roles rather than roles loading users: Spatie picks
         // the users() model from the row's guard, which an eager load lacks.
@@ -56,11 +51,7 @@ class RoleController
                     ->all(),
             ]);
 
-        $candidates = $userModel::query()
-            ->when(
-                NovaRolesPermissions::config('member_scope'),
-                static fn (Builder $query, string $scope) => app($scope)($query),
-            )
+        $candidates = NovaRolesPermissions::memberQuery()
             ->orderBy($titleAttribute)
             ->get()
             ->map($summary)

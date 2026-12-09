@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Asciisd\NovaRolesPermissions;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -61,6 +62,36 @@ class NovaRolesPermissions extends Tool
     public static function permissionClass(): string
     {
         return app(PermissionRegistrar::class)->getPermissionClass();
+    }
+
+    /**
+     * Users that may be assigned to roles: the user model, narrowed by the
+     * configured `member_scope` invokable when there is one.
+     *
+     * @return Builder<Model>
+     */
+    public static function memberQuery(): Builder
+    {
+        $userModel = static::userModel();
+
+        return $userModel::query()->when(
+            static::config('member_scope'),
+            static fn (Builder $query, string $scope) => app($scope)($query),
+        );
+    }
+
+    /**
+     * How a user is presented in member lists.
+     *
+     * @return array{id: mixed, title: mixed, subtitle: mixed}
+     */
+    public static function memberSummary(Model $user): array
+    {
+        return [
+            'id' => $user->getKey(),
+            'title' => $user->getAttribute((string) static::config('user_title', 'name')),
+            'subtitle' => $user->getAttribute('email'),
+        ];
     }
 
     /**
