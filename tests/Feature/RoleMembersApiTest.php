@@ -120,6 +120,29 @@ it('denies unauthorized users', function (): void {
     $this->actingAs($nobody)->deleteJson(membersUrl($role, $user))->assertForbidden();
 });
 
+it('does not dispatch an event when adding an existing member', function (): void {
+    Event::fake([RoleMemberAdded::class]);
+    $role = Role::create(['name' => 'editor', 'guard_name' => 'web']);
+    $user = $this->createUser('Member');
+    $user->assignRole($role);
+
+    $this->actingAs($this->admin)->postJson(membersUrl($role), ['user_id' => $user->id])
+        ->assertOk()->assertJsonPath('id', $user->id);
+
+    Event::assertNotDispatched(RoleMemberAdded::class);
+});
+
+it('does not dispatch an event when removing a non-member', function (): void {
+    Event::fake([RoleMemberRemoved::class]);
+    $role = Role::create(['name' => 'editor', 'guard_name' => 'web']);
+    $user = $this->createUser('Member');
+
+    $this->actingAs($this->admin)->deleteJson(membersUrl($role, $user))
+        ->assertOk()->assertExactJson(['id' => $user->id]);
+
+    Event::assertNotDispatched(RoleMemberRemoved::class);
+});
+
 class OnlyAllowedDomainScope
 {
     public function __invoke(Builder $query): void

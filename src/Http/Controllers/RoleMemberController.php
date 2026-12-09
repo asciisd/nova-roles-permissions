@@ -22,19 +22,28 @@ class RoleMemberController
     {
         $this->editableRole($role);
 
-        $user = NovaRolesPermissions::memberQuery()->findOrFail($request->integer('user_id'));
+        // StoreRoleMemberRequest already proved the user is inside the member scope.
+        $userModel = NovaRolesPermissions::userModel();
+        $user = $userModel::query()->findOrFail($request->integer('user_id'));
 
         // Same row lock as RoleController::destroy, so a concurrent delete
         // cannot detach a member added in between.
-        $locked = DB::transaction(function () use ($role, $user) {
+        [$locked, $added] = DB::transaction(function () use ($role, $user): array {
             $locked = $this->role($role, lock: true);
+
+            if ($user->hasRole($locked)) {
+                return [$locked, false];
+            }
+
             $user->assignRole($locked);
 
-            return $locked;
+            return [$locked, true];
         });
 
-        $registrar->forgetCachedPermissions();
-        RoleMemberAdded::dispatch($request->user(NovaRolesPermissions::guard()), $locked, $user);
+        if ($added) {
+            $registrar->forgetCachedPermissions();
+            RoleMemberAdded::dispatch($request->user(NovaRolesPermissions::guard()), $locked, $user);
+        }
 
         return response()->json(NovaRolesPermissions::memberSummary($user));
     }
@@ -54,10 +63,12 @@ class RoleMemberController
             'You cannot remove yourself from a role.',
         );
 
-        $member->removeRole($editable);
+        if ($member->hasRole($editable)) {
+            $member->removeRole($editable);
 
-        $registrar->forgetCachedPermissions();
-        RoleMemberRemoved::dispatch($actor, $editable, $member);
+            $registrar->forgetCachedPermissions();
+            RoleMemberRemoved::dispatch($actor, $editable, $member);
+        }
 
         return response()->json(['id' => $member->getKey()]);
     }
