@@ -83,3 +83,23 @@ it('denies unauthorized users', function (): void {
 
     $this->actingAs($this->createUser('Nobody'))->putJson(permissionsUrl($role), ['permissions' => []])->assertForbidden();
 });
+
+it("refuses a sync that removes the actor's own access", function (): void {
+    Event::fake([RolePermissionsSynced::class]);
+    Permission::create(['name' => 'manage-roles', 'guard_name' => 'web']);
+    $role = Role::create(['name' => 'managers', 'guard_name' => 'web']);
+    $role->givePermissionTo(['manage-roles', 'a']);
+    $this->admin->assignRole($role);
+    $this->defineAbility(static fn (User $user): bool => $user->hasPermissionTo('manage-roles', 'web'));
+
+    $this->actingAs($this->admin)->putJson(permissionsUrl($role), ['permissions' => ['a']])
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'This change would remove your own access to roles and permissions.');
+
+    expect($role->fresh()->permissions->pluck('name')->sort()->values()->all())->toBe(['a', 'manage-roles'])
+        ->and($this->admin->fresh()->hasPermissionTo('manage-roles', 'web'))->toBeTrue();
+    Event::assertNotDispatched(RolePermissionsSynced::class);
+
+    // The refused change left nothing stale behind: the actor still gets in.
+    $this->actingAs($this->admin)->putJson(permissionsUrl($role), ['permissions' => ['manage-roles', 'b']])->assertOk();
+});

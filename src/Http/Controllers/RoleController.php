@@ -7,11 +7,13 @@ namespace Asciisd\NovaRolesPermissions\Http\Controllers;
 use Asciisd\NovaRolesPermissions\Events\RoleCreated;
 use Asciisd\NovaRolesPermissions\Events\RoleDeleted;
 use Asciisd\NovaRolesPermissions\Events\RoleRenamed;
+use Asciisd\NovaRolesPermissions\Http\Concerns\KeepsOwnAccess;
 use Asciisd\NovaRolesPermissions\Http\Concerns\ResolvesRole;
 use Asciisd\NovaRolesPermissions\Http\Requests\StoreRoleRequest;
 use Asciisd\NovaRolesPermissions\Http\Requests\UpdateRoleRequest;
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
 use Asciisd\NovaRolesPermissions\Support\PermissionCatalog;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +22,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 class RoleController
 {
+    use KeepsOwnAccess;
     use ResolvesRole;
 
     public function index(): JsonResponse
@@ -31,10 +34,16 @@ class RoleController
 
         // Users load their roles rather than roles loading users: Spatie picks
         // the users() model from the row's guard, which an eager load lacks.
-        $users = $userModel::query()->with('roles:id')->orderBy($titleAttribute)->get();
+        // Only users holding a role on the managed guard are loaded.
+        $guard = NovaRolesPermissions::guard();
+        $users = $userModel::query()
+            ->whereHas('roles', static fn (Builder $query) => $query->where('guard_name', $guard))
+            ->with('roles:id')
+            ->orderBy($titleAttribute)
+            ->get();
 
         $roles = NovaRolesPermissions::roleClass()::query()
-            ->where('guard_name', NovaRolesPermissions::guard())
+            ->where('guard_name', $guard)
             ->with('permissions:id,name')
             ->orderBy('name')
             ->get()
@@ -82,7 +91,9 @@ class RoleController
         $editable = $this->customRole($role);
         $from = (string) $editable->getAttribute('name');
 
-        $editable->update(['name' => $request->string('name')->trim()->toString()]);
+        $name = $request->string('name')->trim()->toString();
+
+        $this->keepingOwnAccess($request, static fn () => $editable->update(['name' => $name]));
 
         $registrar->forgetCachedPermissions();
         RoleRenamed::dispatch($request->user(NovaRolesPermissions::guard()), $editable, $from);

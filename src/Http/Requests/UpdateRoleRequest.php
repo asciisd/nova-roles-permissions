@@ -16,6 +16,16 @@ class UpdateRoleRequest extends FormRequest
     }
 
     /**
+     * Validate the name as it is saved: trimmed.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('name'))) {
+            $this->merge(['name' => trim($this->input('name'))]);
+        }
+    }
+
+    /**
      * @return array<string, array<int, mixed>>
      */
     public function rules(): array

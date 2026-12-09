@@ -6,6 +6,7 @@ namespace Asciisd\NovaRolesPermissions\Http\Controllers;
 
 use Asciisd\NovaRolesPermissions\Events\RoleMemberAdded;
 use Asciisd\NovaRolesPermissions\Events\RoleMemberRemoved;
+use Asciisd\NovaRolesPermissions\Http\Concerns\KeepsOwnAccess;
 use Asciisd\NovaRolesPermissions\Http\Concerns\ResolvesRole;
 use Asciisd\NovaRolesPermissions\Http\Requests\StoreRoleMemberRequest;
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
@@ -16,6 +17,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 class RoleMemberController
 {
+    use KeepsOwnAccess;
     use ResolvesRole;
 
     public function store(StoreRoleMemberRequest $request, int $role, PermissionRegistrar $registrar): JsonResponse
@@ -64,7 +66,7 @@ class RoleMemberController
         );
 
         if ($member->hasRole($editable)) {
-            $member->removeRole($editable);
+            $this->keepingOwnAccess($request, static fn () => $member->removeRole($editable));
 
             $registrar->forgetCachedPermissions();
             RoleMemberRemoved::dispatch($actor, $editable, $member);

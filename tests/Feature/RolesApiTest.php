@@ -7,6 +7,8 @@ use Asciisd\NovaRolesPermissions\Events\RoleDeleted;
 use Asciisd\NovaRolesPermissions\Events\RoleRenamed;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -42,6 +44,37 @@ it('lists roles with permissions and members', function (): void {
         ->assertJsonCount(1, 'groups');
 });
 
+it('loads members only from users holding a role on the managed guard', function (): void {
+    $role = Role::create(['name' => 'editor', 'guard_name' => 'web']);
+    $member = $this->createUser('Member');
+    $member->assignRole($role);
+    $this->createUser('Loner');
+    // Attached directly: Spatie refuses assigning a role of a guard the
+    // model does not use.
+    $elsewhere = $this->createUser('Elsewhere');
+    DB::table('model_has_roles')->insert([
+        'role_id' => Role::create(['name' => 'api-role', 'guard_name' => 'api'])->id,
+        'model_type' => User::class,
+        'model_id' => $elsewhere->id,
+    ]);
+
+    $retrieved = 0;
+    Event::listen('eloquent.retrieved: '.User::class, function () use (&$retrieved): void {
+        $retrieved++;
+    });
+
+    $response = $this->actingAs($this->admin)->getJson(ROLES_URL)->assertOk();
+
+    $response->assertJsonCount(1, 'roles')
+        ->assertJsonCount(1, 'roles.0.members')
+        ->assertJsonPath('roles.0.members.0.id', $member->id)
+        ->assertJsonCount(4, 'candidates');
+
+    // One member plus four candidates: users without a role on this guard
+    // are never loaded for the member lists.
+    expect($retrieved)->toBe(5);
+});
+
 it('scopes candidates with the member scope', function (): void {
     $this->createUser('Zed');
     config()->set('nova-roles-permissions.member_scope', OnlyZedScope::class);
@@ -68,6 +101,22 @@ it('creates a role on the configured guard', function (): void {
     $this->actingAs($this->admin)->postJson(ROLES_URL, ['name' => 'support'])->assertUnprocessable();
 });
 
+it('validates the trimmed role name', function (): void {
+    // Without TrimStrings (apps may drop it from the stack), the request
+    // itself must trim before checking uniqueness.
+    $this->withoutMiddleware(TrimStrings::class);
+    Role::create(['name' => 'support', 'guard_name' => 'web']);
+    $other = Role::create(['name' => 'other', 'guard_name' => 'web']);
+
+    $this->actingAs($this->admin)->postJson(ROLES_URL, ['name' => ' support '])
+        ->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$other->id, ['name' => ' support '])
+        ->assertUnprocessable()->assertJsonValidationErrors('name');
+
+    expect(Role::query()->where('name', 'support')->count())->toBe(1)
+        ->and($other->fresh()->name)->toBe('other');
+});
+
 it('allows a name used on another guard', function (): void {
     Role::create(['name' => 'support', 'guard_name' => 'api']);
 
@@ -83,6 +132,20 @@ it('renames a custom role', function (): void {
 
     expect($role->fresh()->name)->toBe('new');
     Event::assertDispatched(RoleRenamed::class, fn (RoleRenamed $e): bool => $e->from === 'old' && $e->role->name === 'new');
+});
+
+it("refuses a rename that removes the actor's own access", function (): void {
+    Event::fake([RoleRenamed::class]);
+    $role = Role::create(['name' => 'managers', 'guard_name' => 'web']);
+    $this->admin->assignRole($role);
+    $this->defineAbility(static fn (User $user): bool => $user->hasRole('managers'));
+
+    $this->actingAs($this->admin)->putJson(ROLES_URL.'/'.$role->id, ['name' => 'renamed'])
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'This change would remove your own access to roles and permissions.');
+
+    expect($role->fresh()->name)->toBe('managers');
+    Event::assertNotDispatched(RoleRenamed::class);
 });
 
 it('allows keeping the same name on rename', function (): void {

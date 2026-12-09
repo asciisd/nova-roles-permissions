@@ -6,6 +6,7 @@ use Asciisd\NovaRolesPermissions\Events\RoleMemberAdded;
 use Asciisd\NovaRolesPermissions\Events\RoleMemberRemoved;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Event;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\Fixtures\User;
 
@@ -54,6 +55,24 @@ it('removes a user from a role', function (): void {
     Event::assertDispatched(RoleMemberRemoved::class, fn (RoleMemberRemoved $e): bool => $e->role->is($role)
         && $e->user->is($user)
         && $e->actor->is($this->admin));
+});
+
+it('removes an unrelated member under a permission-based Gate', function (): void {
+    Event::fake([RoleMemberRemoved::class]);
+    Permission::create(['name' => 'manage-roles', 'guard_name' => 'web']);
+    $managers = Role::create(['name' => 'managers', 'guard_name' => 'web']);
+    $managers->givePermissionTo('manage-roles');
+    $this->admin->assignRole($managers);
+    $other = $this->createUser('Other');
+    $other->assignRole($managers);
+    $this->defineAbility(static fn (User $user): bool => $user->hasPermissionTo('manage-roles', 'web'));
+
+    $this->actingAs($this->admin)->deleteJson(membersUrl($managers, $other))
+        ->assertOk()->assertExactJson(['id' => $other->id]);
+
+    expect($other->fresh()->hasRole('managers'))->toBeFalse()
+        ->and($this->admin->fresh()->hasRole('managers'))->toBeTrue();
+    Event::assertDispatched(RoleMemberRemoved::class);
 });
 
 it('answers 404 when removing an unknown user', function (): void {
