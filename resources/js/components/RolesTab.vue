@@ -44,18 +44,18 @@
             </span>
           </div>
 
+          <template v-if="!role.is_locked && !role.is_system">
+            <Button variant="link" size="small" :label="__('Rename')" @click="startRename(role)" />
+            <Button variant="link" state="danger" size="small" :label="__('Delete')" @click="deleting = role" />
+          </template>
+          <Button
+            variant="action"
+            :icon="role.is_locked ? 'eye' : 'pencil-square'"
+            :aria-label="role.is_locked ? __('View permissions') : __('Edit permissions')"
+            v-tooltip.click="role.is_locked ? __('View permissions') : __('Edit permissions')"
+            @click="editing = role"
+          />
           <template v-if="!role.is_locked">
-            <template v-if="!role.is_system">
-              <Button variant="link" size="small" :label="__('Rename')" @click="startRename(role)" />
-              <Button variant="link" state="danger" size="small" :label="__('Delete')" @click="deleting = role" />
-            </template>
-            <Button
-              variant="action"
-              icon="pencil-square"
-              :aria-label="__('Edit permissions')"
-              v-tooltip.click="__('Edit permissions')"
-              @click="editing = role"
-            />
             <SelectControl
               v-model="pending[role.id]"
               class="rp-select"
@@ -105,6 +105,7 @@
 <script>
 import { Button } from 'laravel-nova-ui'
 import { API } from '../api'
+import { reportFailure } from '../errors'
 import PermissionEditor from './PermissionEditor.vue'
 
 export default {
@@ -156,14 +157,10 @@ export default {
         this.candidates = data.candidates
         this.groups = data.groups
       } catch (error) {
-        this.failure(error)
+        reportFailure(error, this.__('Something went wrong.'))
       } finally {
         this.loading = false
       }
-    },
-
-    failure(error) {
-      Nova.error(error.response?.data?.message ?? this.__('Something went wrong.'))
     },
 
     assignableFor(role) {
@@ -180,7 +177,7 @@ export default {
         Nova.success(success)
         await this.load()
       } catch (error) {
-        this.failure(error)
+        reportFailure(error, this.__('Something went wrong.'))
       }
     },
 

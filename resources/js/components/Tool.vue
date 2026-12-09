@@ -86,7 +86,5 @@ export default {
 
 .rp-perm { display: flex; justify-content: space-between; gap: 1rem; padding: .375rem .75rem; font-size: .875rem; border-top: 1px solid rgb(var(--colors-gray-200)); }
 .dark .rp-perm { border-color: rgb(var(--colors-gray-700)); }
-.rp-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
-.rp-preview { font-size: .75rem; margin: .5rem 0; color: rgb(var(--colors-gray-500)); word-break: break-word; }
 .rp-output { max-height: 12rem; overflow: auto; font-size: .75rem; white-space: pre-wrap; }
 </style>

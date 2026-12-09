@@ -64,3 +64,17 @@ export function groupByModule(groups) {
 export function namesIn(groups) {
   return groups.flatMap((group) => group.permissions.map((permission) => permission.name))
 }
+
+/**
+ * Restricted permissions that `selected` would grant on top of `saved`, the
+ * names the role holds now. These need a confirm step before saving.
+ */
+export function addedRestricted(groups, saved, selected) {
+  const before = new Set(saved)
+  const after = new Set(selected)
+
+  return groups
+    .flatMap((group) => group.permissions)
+    .filter((permission) => permission.restricted && after.has(permission.name) && !before.has(permission.name))
+    .map((permission) => permission.name)
+}

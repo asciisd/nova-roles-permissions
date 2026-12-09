@@ -1,7 +1,8 @@
 <template>
   <Card class="rp-panel">
     <div class="rp-bar">
-      <strong>{{ __('Editing: :name', { name: role.name }) }}</strong>
+      <strong>{{ readonly ? __('Viewing: :name', { name: role.name }) : __('Editing: :name', { name: role.name }) }}</strong>
+      <span v-if="readonly" class="rp-muted">{{ __('Locked roles are read-only.') }}</span>
       <Button class="rp-end" variant="link" size="small" :label="__('Back to roles')" icon="arrow-left" @click="$emit('close')" />
     </div>
 
@@ -17,71 +18,65 @@
       />
       <IndexSearchInput v-model="search" class="rp-search" />
       <Checkbox
+        v-if="!readonly"
         :model-value="allVisibleSelected"
         :indeterminate="someVisibleSelected"
         :label="__('Select all')"
         @change="selectAllGroups"
       />
-      <Button variant="link" size="small" :label="__('Expand all')" @click="setExpanded(true)" />
-      <Button variant="link" size="small" :label="__('Collapse all')" @click="setExpanded(false)" />
+      <Button variant="link" size="small" :label="__('Expand all')" @click="$refs.tree.setExpanded(true)" />
+      <Button variant="link" size="small" :label="__('Collapse all')" @click="$refs.tree.setExpanded(false)" />
     </div>
 
-    <div v-for="module in visibleModules" :key="module.key" :class="{ 'rp-module': !singleModule }">
-      <div v-if="!singleModule" class="rp-module__head">
+    <PermissionTree ref="tree" :groups="groups" :visible="visible" :force-open="search.trim() !== ''">
+      <template v-if="!readonly" #module-check="{ module }">
         <Checkbox
           :aria-label="__('Select all :name', { name: module.label })"
           :model-value="isAllSelected(module.groups)"
           :indeterminate="isPartial(module.groups)"
-          @change="toggleModule(module, $event)"
+          @change="toggleNames(namesIn(module.groups), $event)"
         />
-        <button type="button" class="rp-group__title" :aria-expanded="isOpen(moduleKey(module))" @click="toggleOpen(moduleKey(module))">
-          <CollapseButton :collapsed="!isOpen(moduleKey(module))" />
-          {{ module.label }}
-        </button>
-        <span class="rp-muted">{{ __(':count of :total', { count: String(selectedInModule(module)), total: String(moduleSize(module)) }) }}</span>
-      </div>
-
-      <div v-if="isOpen(moduleKey(module))" :class="{ 'rp-module__body': !singleModule }">
-        <div v-for="group in module.groups" :key="group.key" class="rp-group">
-          <div class="rp-group__head">
+      </template>
+      <template #module-meta="{ module }">
+        {{ __(':count of :total', { count: String(selectedInModule(module)), total: String(moduleSize(module)) }) }}
+      </template>
+      <template v-if="!readonly" #group-check="{ group }">
+        <Checkbox
+          :aria-label="__('Select all :name', { name: group.label })"
+          :model-value="isAllSelected([group])"
+          :indeterminate="isPartial([group])"
+          @change="toggleNames(namesIn([group]), $event)"
+        />
+      </template>
+      <template #group-meta="{ group }">
+        {{ __(':count of :total', { count: String(selectedInFull(group)), total: String(fullSize(group)) }) }}
+      </template>
+      <template #default="{ group }">
+        <div class="rp-group__body">
+          <div
+            v-for="permission in group.permissions"
+            :key="permission.name"
+            v-tooltip="{ content: tooltipFor(permission), disabled: !truncated[permission.name] && !permission.restricted }"
+            class="rp-cell"
+          >
             <Checkbox
-              :aria-label="__('Select all :name', { name: group.label })"
-              :model-value="isAllSelected([group])"
-              :indeterminate="isPartial([group])"
-              @change="toggleNames(namesIn([group]), $event)"
-            />
-            <button type="button" class="rp-group__title" :aria-expanded="isOpen(group.key)" @click="toggleOpen(group.key)">
-              <CollapseButton :collapsed="!isOpen(group.key)" />
-              {{ group.label }}
-            </button>
-            <span class="rp-muted">{{ __(':count of :total', { count: String(selectedInFull(group)), total: String(fullSize(group)) }) }}</span>
-          </div>
-
-          <div v-if="isOpen(group.key)" class="rp-group__body">
-            <div
-              v-for="permission in group.permissions"
-              :key="permission.name"
-              v-tooltip="{ content: tooltipFor(permission), disabled: !truncated[permission.name] && !permission.restricted }"
-              class="rp-cell"
+              class="rp-cell__check"
+              :model-value="isSelected(permission.name)"
+              :disabled="readonly"
+              @change="toggleNames([permission.name], $event)"
             >
-              <Checkbox
-                class="rp-cell__check"
-                :model-value="isSelected(permission.name)"
-                @change="toggleNames([permission.name], $event)"
-              >
-                <span v-truncated="(isTruncated) => (truncated[permission.name] = isTruncated)" class="rp-truncate">{{ permission.label }}<template v-if="permission.restricted"> *</template></span>
-              </Checkbox>
-            </div>
+              <span v-truncated="(isTruncated) => (truncated[permission.name] = isTruncated)" class="rp-truncate">{{ permission.label }}<template v-if="permission.restricted"> *</template></span>
+            </Checkbox>
           </div>
         </div>
-      </div>
-    </div>
+      </template>
+    </PermissionTree>
 
     <p v-if="visible.length === 0" class="rp-muted" style="padding: 1rem 0">{{ __('No permissions match this filter.') }}</p>
 
     <div class="rp-bar" style="margin: 1rem 0 0">
-      <Button :loading="saving" :label="__('Save')" @click="save" />
-      <Button variant="link" state="mellow" :disabled="saving" :label="__('Cancel')" @click="$emit('close')" />
+      <Button v-if="!readonly" :loading="saving" :label="__('Save')" @click="save" />
+      <Button variant="link" state="mellow" :disabled="saving" :label="readonly ? __('Back to roles') : __('Cancel')" @click="$emit('close')" />
     </div>
 
     <Modal :show="confirming" role="alertdialog" size="xl" @close-via-escape="confirming = false">
@@ -107,12 +102,14 @@
 <script>
 import { Button, Checkbox } from 'laravel-nova-ui'
 import { API } from '../api'
+import { reportFailure } from '../errors'
+import { addedRestricted, applySelectAll, namesIn, visibleGroups } from '../filters'
 import { vTruncated } from '../truncated'
-import { applySelectAll, groupByModule, namesIn, visibleGroups } from '../filters'
+import PermissionTree from './PermissionTree.vue'
 
 export default {
   directives: { truncated: vTruncated },
-  components: { Button, Checkbox },
+  components: { Button, Checkbox, PermissionTree },
 
   props: {
     role: { type: Object, required: true },
@@ -127,7 +124,6 @@ export default {
       selected: [...this.role.permissions],
       mode: 'all',
       search: '',
-      open: {},
       confirming: false,
       saving: false,
     }
@@ -138,9 +134,9 @@ export default {
       return new Set(this.selected)
     },
 
-    // Judged on the whole catalog so a filter or search does not reshape the tree.
-    singleModule() {
-      return groupByModule(this.groups).length <= 1
+    // Locked roles are shown, never changed; the API refuses writes to them too.
+    readonly() {
+      return !!this.role.is_locked
     },
 
     allNames() {
@@ -161,10 +157,6 @@ export default {
       return visibleGroups(this.groups, this.selected, this.mode, this.search)
     },
 
-    visibleModules() {
-      return groupByModule(this.visible)
-    },
-
     visibleNames() {
       return namesIn(this.visible)
     },
@@ -178,12 +170,7 @@ export default {
     },
 
     addedRestricted() {
-      const before = new Set(this.role.permissions)
-
-      return this.groups
-        .flatMap((group) => group.permissions)
-        .filter((permission) => permission.restricted && this.selectedSet.has(permission.name) && !before.has(permission.name))
-        .map((permission) => permission.name)
+      return addedRestricted(this.groups, this.role.permissions, this.selected)
     },
   },
 
@@ -194,31 +181,6 @@ export default {
 
     namesIn,
 
-    moduleKey(module) {
-      return `module:${module.key}`
-    },
-
-    isOpen(key) {
-      if (this.singleModule && key.startsWith('module:')) {
-        return true
-      }
-
-      return this.search.trim() !== '' || !!this.open[key]
-    },
-
-    toggleOpen(key) {
-      this.open[key] = !this.isOpen(key)
-    },
-
-    setExpanded(value) {
-      groupByModule(this.groups).forEach((module) => {
-        this.open[this.moduleKey(module)] = value
-      })
-      this.groups.forEach((group) => {
-        this.open[group.key] = value
-      })
-    },
-
     // Visible names only, so a filter or a search limits what a tick changes.
     isAllSelected(groups) {
       const names = namesIn(groups)
@@ -228,10 +190,6 @@ export default {
 
     isPartial(groups) {
       return !this.isAllSelected(groups) && namesIn(groups).some((name) => this.isSelected(name))
-    },
-
-    toggleModule(module, checked) {
-      this.toggleNames(namesIn(module.groups), checked)
     },
 
     fullGroup(group) {
@@ -255,6 +213,10 @@ export default {
     },
 
     toggleNames(names, checked) {
+      if (this.readonly) {
+        return
+      }
+
       this.selected = applySelectAll(this.selected, names, checked)
     },
 
@@ -270,6 +232,10 @@ export default {
 
     // Every newly granted restricted permission needs a confirm step.
     save() {
+      if (this.readonly) {
+        return
+      }
+
       if (this.addedRestricted.length > 0) {
         this.confirming = true
 
@@ -287,7 +253,7 @@ export default {
         Nova.success(this.__('Permissions saved.'))
         this.$emit('saved')
       } catch (error) {
-        Nova.error(error.response?.data?.message ?? this.__('The permissions could not be saved.'))
+        reportFailure(error, this.__('The permissions could not be saved.'))
       } finally {
         this.saving = false
         this.confirming = false

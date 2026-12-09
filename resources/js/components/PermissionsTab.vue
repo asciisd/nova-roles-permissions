@@ -39,44 +39,27 @@
 
       <pre v-if="output" class="rp-output">{{ output }}</pre>
 
-      <p v-if="visibleModules.length === 0" class="rp-muted" style="padding: 1rem 0">{{ __('No permissions found.') }}</p>
+      <p v-if="visible.length === 0" class="rp-muted" style="padding: 1rem 0">{{ __('No permissions found.') }}</p>
 
-      <div v-for="module in visibleModules" :key="module.key" :class="{ 'rp-module': !singleModule }">
-        <div v-if="!singleModule" class="rp-module__head">
-          <button type="button" class="rp-group__title" :aria-expanded="isOpen(moduleKey(module))" @click="toggleOpen(moduleKey(module))">
-            <CollapseButton :collapsed="!isOpen(moduleKey(module))" />
-            {{ module.label }}
-          </button>
-          <span class="rp-muted">{{ countIn(module.groups) }}</span>
-        </div>
-
-        <div v-if="isOpen(moduleKey(module))" :class="{ 'rp-module__body': !singleModule }">
-          <div v-for="group in module.groups" :key="group.key" class="rp-group">
-            <div class="rp-group__head">
-              <button type="button" class="rp-group__title" :aria-expanded="isOpen(group.key)" @click="toggleOpen(group.key)">
-                <CollapseButton :collapsed="!isOpen(group.key)" />
-                {{ group.label }}
-              </button>
-              <span class="rp-muted">{{ group.permissions.length }}</span>
-            </div>
-            <template v-if="isOpen(group.key)">
-              <div v-for="permission in group.permissions" :key="permission.name" class="rp-perm">
-                <span
-                  v-tooltip="{ content: `${permission.label} (${permission.name})`, disabled: !truncated[permission.name] }"
-                  v-truncated="(isTruncated) => (truncated[permission.name] = isTruncated)"
-                  class="rp-truncate"
-                >
-                  {{ permission.label }} <span class="rp-muted">{{ permission.name }}</span>
-                  <span v-if="permission.restricted" class="rp-muted"> · {{ __('Restricted') }}</span>
-                </span>
-                <span class="rp-muted rp-nowrap">
-                  {{ permission.roles_count === 1 ? __('Used by 1 role') : __('Used by :count roles', { count: String(permission.roles_count) }) }}
-                </span>
-              </div>
-            </template>
+      <PermissionTree :groups="groups" :visible="visible" :force-open="search.trim() !== ''">
+        <template #module-meta="{ module }">{{ countIn(module.groups) }}</template>
+        <template #group-meta="{ group }">{{ group.permissions.length }}</template>
+        <template #default="{ group }">
+          <div v-for="permission in group.permissions" :key="permission.name" class="rp-perm">
+            <span
+              v-tooltip="{ content: `${permission.label} (${permission.name})`, disabled: !truncated[permission.name] }"
+              v-truncated="(isTruncated) => (truncated[permission.name] = isTruncated)"
+              class="rp-truncate"
+            >
+              {{ permission.label }} <span class="rp-muted">{{ permission.name }}</span>
+              <span v-if="permission.restricted" class="rp-muted"> · {{ __('Restricted') }}</span>
+            </span>
+            <span class="rp-muted rp-nowrap">
+              {{ permission.roles_count === 1 ? __('Used by 1 role') : __('Used by :count roles', { count: String(permission.roles_count) }) }}
+            </span>
           </div>
-        </div>
-      </div>
+        </template>
+      </PermissionTree>
     </Card>
   </LoadingView>
 </template>
@@ -84,12 +67,14 @@
 <script>
 import { Button } from 'laravel-nova-ui'
 import { API } from '../api'
+import { reportFailure } from '../errors'
+import { visibleGroups } from '../filters'
 import { vTruncated } from '../truncated'
-import { groupByModule, visibleGroups } from '../filters'
+import PermissionTree from './PermissionTree.vue'
 
 export default {
   directives: { truncated: vTruncated },
-  components: { Button },
+  components: { Button, PermissionTree },
 
   data() {
     return {
@@ -98,7 +83,6 @@ export default {
       groups: [],
       generateCommand: null,
       search: '',
-      open: {},
       single: { name: '', group: '' },
       creating: false,
       generating: false,
@@ -107,13 +91,8 @@ export default {
   },
 
   computed: {
-    visibleModules() {
-      return groupByModule(visibleGroups(this.groups, [], 'all', this.search))
-    },
-
-    // Judged on the whole catalog so a search does not reshape the tree.
-    singleModule() {
-      return groupByModule(this.groups).length <= 1
+    visible() {
+      return visibleGroups(this.groups, [], 'all', this.search)
     },
 
     // Stored group names for the datalist.
@@ -127,22 +106,6 @@ export default {
   },
 
   methods: {
-    moduleKey(module) {
-      return `module:${module.key}`
-    },
-
-    isOpen(key) {
-      if (this.singleModule && key.startsWith('module:')) {
-        return true
-      }
-
-      return this.search.trim() !== '' || !!this.open[key]
-    },
-
-    toggleOpen(key) {
-      this.open[key] = !this.isOpen(key)
-    },
-
     countIn(groups) {
       return groups.reduce((sum, group) => sum + group.permissions.length, 0)
     },
@@ -154,14 +117,10 @@ export default {
         this.groups = data.groups
         this.generateCommand = data.generate_command
       } catch (error) {
-        this.failure(error)
+        reportFailure(error, this.__('Something went wrong.'))
       } finally {
         this.loading = false
       }
-    },
-
-    failure(error) {
-      Nova.error(error.response?.data?.message ?? this.__('Something went wrong.'))
     },
 
     async createOne() {
@@ -180,7 +139,7 @@ export default {
         Nova.success(this.__('Permission created and cache cleared.'))
         await this.load()
       } catch (error) {
-        this.failure(error)
+        reportFailure(error, this.__('Something went wrong.'))
       } finally {
         this.creating = false
       }
@@ -197,7 +156,7 @@ export default {
         await this.load()
       } catch (error) {
         this.output = error.response?.data?.output ?? ''
-        this.failure(error)
+        reportFailure(error, this.__('Something went wrong.'))
         // A failing command may still have written some permissions.
         await this.load()
       } finally {
