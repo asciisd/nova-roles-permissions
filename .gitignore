@@ -1,0 +1,13 @@
+/vendor/
+/node_modules/
+/.idea/
+/.vscode/
+/.phpunit.cache/
+composer.lock
+package-lock.json
+.DS_Store
+.phpunit.result.cache
+
+# NOTE: /dist/ is intentionally NOT ignored. Nova loads the compiled bundle
+# (dist/js/tool.js + tool.css) at runtime in consuming apps, so it must ship
+# in the tagged release. Rebuild with `npm run build` before tagging.
