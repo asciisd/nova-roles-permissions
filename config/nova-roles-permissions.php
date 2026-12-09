@@ -77,6 +77,19 @@ return [
     'permission_name_pattern' => '/^[a-z][A-Za-z0-9.\-_]*$/',
 
     /*
+    | Per-model CRUD permissions (`{ability}{ModelBasename}`, for example
+    | `deleteInvoice`). `models` lists the model classes offered; `discover`
+    | optionally also offers every concrete Eloquent model found in a
+    | directory: ['path' => app_path('Models'), 'namespace' => '<root namespace>\\Models\\'].
+    */
+
+    'crud' => [
+        'abilities' => ['viewAny', 'view', 'create', 'update', 'delete', 'restore', 'forceDelete'],
+        'models' => [],
+        'discover' => null,
+    ],
+
+    /*
     | Class implementing `Asciisd\NovaRolesPermissions\Contracts\PermissionGrouper`.
     */
 

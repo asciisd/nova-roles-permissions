@@ -22,6 +22,11 @@ it('groups a permission name', function (string $name, string $group, string $la
     ['deleteInvoice', 'Invoice', 'Delete'],
     ['viewAnyInvoice', 'Invoice', 'View Any'],
     ['dashboard', 'General', 'Dashboard'],
+    ['forceDeleteInvoice', 'Invoice', 'Force Delete'],
+    ['viewAnyApplicantStageHistory', 'Applicant Stage History', 'View Any'],
+    ['restoreInvoice', 'Invoice', 'Restore'],
+    ['viewer', 'General', 'Viewer'],
+    ['viewinvoice', 'General', 'Viewinvoice'],
 ]);
 
 it('uses the group attribute when present', function (): void {

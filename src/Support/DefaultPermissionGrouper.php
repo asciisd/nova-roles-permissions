@@ -28,6 +28,12 @@ class DefaultPermissionGrouper implements PermissionGrouper
             return new PermissionGroup(self::MODULE, $storedGroup, Str::headline($name));
         }
 
+        $crud = $this->groupCrudName($name);
+
+        if ($crud !== null) {
+            return $crud;
+        }
+
         /** @var array<int, string> $words */
         $words = preg_split('/[-_.\s]+|(?<=[a-z0-9])(?=[A-Z])/', $name, flags: PREG_SPLIT_NO_EMPTY);
 
@@ -42,5 +48,25 @@ class DefaultPermissionGrouper implements PermissionGrouper
             Str::headline(implode(' ', array_slice($words, $labelLength))),
             Str::headline(implode(' ', array_slice($words, 0, $labelLength))),
         );
+    }
+
+    /**
+     * A CRUD name: the longest configured ability that prefixes the name and
+     * is followed by an uppercase letter is the label, the rest the group.
+     */
+    private function groupCrudName(string $name): ?PermissionGroup
+    {
+        $abilities = CrudPermissions::abilities();
+        usort($abilities, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        foreach ($abilities as $ability) {
+            $remainder = substr($name, strlen($ability));
+
+            if ($ability !== '' && str_starts_with($name, $ability) && preg_match('/^[A-Z]/', $remainder) === 1) {
+                return new PermissionGroup(self::MODULE, Str::headline($remainder), Str::headline($ability));
+            }
+        }
+
+        return null;
     }
 }
