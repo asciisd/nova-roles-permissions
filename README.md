@@ -1,5 +1,10 @@
 # Nova Roles & Permissions
 
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/asciisd/nova-roles-permissions.svg?style=flat-square)](https://packagist.org/packages/asciisd/nova-roles-permissions)
+[![Total Downloads](https://img.shields.io/packagist/dt/asciisd/nova-roles-permissions.svg?style=flat-square)](https://packagist.org/packages/asciisd/nova-roles-permissions)
+[![PHP Version](https://img.shields.io/packagist/dependency-v/asciisd/nova-roles-permissions/php.svg?style=flat-square)](https://packagist.org/packages/asciisd/nova-roles-permissions)
+[![License](https://img.shields.io/packagist/l/asciisd/nova-roles-permissions.svg?style=flat-square)](https://packagist.org/packages/asciisd/nova-roles-permissions)
+
 A Laravel Nova 5 tool for managing [spatie/laravel-permission](https://github.com/spatie/laravel-permission) roles, role permissions and role members from one page. It is generic: it never references an app model, and it defines no Gate ability, so access is denied until you define one.
 
 ## Screenshots
