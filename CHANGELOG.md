@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2 - 2026-12-21
+
+### Added
+
+- Support for Spatie laravel-permission v8 (test suite run against Laravel 13 + Spatie 8.6).
+
 ## 1.1.1 - 2026-12-10
 
 ### Changed

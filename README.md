@@ -26,7 +26,7 @@ A Laravel Nova 5 tool for managing [spatie/laravel-permission](https://github.co
 - PHP ^8.2
 - Laravel 11, 12 or 13
 - Laravel Nova 5
-- spatie/laravel-permission v6 or v7 (already installed and migrated)
+- spatie/laravel-permission v6, v7 or v8 (already installed and migrated)
 
 ## Installation
 
