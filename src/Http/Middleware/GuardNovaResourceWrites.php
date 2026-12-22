@@ -7,8 +7,13 @@ namespace Asciisd\NovaRolesPermissions\Http\Middleware;
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Laravel\Nova\Http\Requests\NovaRequest;
 use Laravel\Nova\Nova;
+use Laravel\Nova\Resource;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -20,13 +25,11 @@ use Symfony\Component\HttpFoundation\Response;
 class GuardNovaResourceWrites
 {
     /**
-     * Where a Nova request names a resource: the route for the resource
-     * written and the one related to it, the input for the parent a write
-     * goes through.
+     * The names under which a Nova request gives a resource. Each is read
+     * from the route and from the input: Nova reads most of them as request
+     * properties, where the input wins over the route.
      */
-    private const ROUTE_PARAMETERS = ['resource', 'relatedResource'];
-
-    private const INPUTS = ['viaResource'];
+    private const RESOURCE_NAMES = ['resource', 'relatedResource', 'viaResource'];
 
     /**
      * @param  Closure(Request): Response  $next
@@ -50,13 +53,20 @@ class GuardNovaResourceWrites
 
     private function writesRolesOrPermissions(Request $request): bool
     {
-        $keys = [
-            ...array_map(static fn (string $name): mixed => $request->route($name), self::ROUTE_PARAMETERS),
-            ...array_map(static fn (string $name): mixed => $request->input($name), self::INPUTS),
-        ];
+        $relationship = $request->input('viaRelationship');
 
-        foreach ($keys as $key) {
-            if (is_string($key) && $key !== '' && $this->isRoleOrPermissionResource($key)) {
+        foreach ($this->resourcesNamedBy($request) as $resource) {
+            $model = $resource::newModel();
+
+            if (! $model instanceof Model) {
+                continue;
+            }
+
+            if ($this->isProtected($model)) {
+                return true;
+            }
+
+            if (is_string($relationship) && $this->relationIsProtected($request, $resource, $model, $relationship)) {
                 return true;
             }
         }
@@ -65,25 +75,68 @@ class GuardNovaResourceWrites
     }
 
     /**
+     * @return array<int, class-string<\Laravel\Nova\Resource>>
+     */
+    private function resourcesNamedBy(Request $request): array
+    {
+        $resources = [];
+
+        foreach (self::RESOURCE_NAMES as $name) {
+            foreach ([$request->route($name), $request->input($name)] as $uriKey) {
+                if (is_string($uriKey) && ($resource = Nova::resourceForKey($uriKey)) !== null) {
+                    $resources[] = $resource;
+                }
+            }
+        }
+
+        return array_values(array_unique($resources));
+    }
+
+    /**
+     * Nova writes through the relation the request names, even when the
+     * related resource it names is another one. The relation is only called
+     * once Nova's own check accepts it, so a request cannot call any other
+     * method of the model.
+     *
+     * @param  class-string<\Laravel\Nova\Resource>  $resource
+     */
+    private function relationIsProtected(Request $request, string $resource, Model $model, string $relationship): bool
+    {
+        if (
+            ! method_exists($model, $relationship)
+            || ! (new $resource($model))->hasRelatableFieldOrRelationship(NovaRequest::createFrom($request), $relationship)
+        ) {
+            return false;
+        }
+
+        $relation = $model->{$relationship}();
+
+        return $relation instanceof Relation && (
+            $this->isProtected($relation->getRelated())
+            || ($relation instanceof BelongsToMany && $this->isProtectedTable($relation->getTable()))
+        );
+    }
+
+    /**
      * Matched by class and by table, so a host model that maps Spatie's
      * tables without extending its classes is held too.
      */
-    private function isRoleOrPermissionResource(string $uriKey): bool
+    private function isProtected(Model $model): bool
     {
-        $resource = Nova::resourceForKey($uriKey);
-
-        if ($resource === null) {
-            return false;
-        }
-
-        $model = $resource::newModel();
-
-        if (! $model instanceof Model) {
-            return false;
-        }
-
         return $model instanceof (NovaRolesPermissions::roleClass())
             || $model instanceof (NovaRolesPermissions::permissionClass())
-            || in_array($model->getTable(), array_values((array) config('permission.table_names', [])), true);
+            || $this->isProtectedTable($model->getTable());
+    }
+
+    /**
+     * Compared without the schema, so `main.roles` is `roles`. The connection
+     * is ignored on purpose: two connections can reach the same database, and
+     * refusing too much is the safe mistake here.
+     */
+    private function isProtectedTable(string $table): bool
+    {
+        $name = static fn (string $table): string => Str::lower(Str::afterLast($table, '.'));
+
+        return in_array($name($table), array_map($name, array_values((array) config('permission.table_names', []))), true);
     }
 }

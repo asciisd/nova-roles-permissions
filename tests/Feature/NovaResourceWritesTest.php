@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Gate;
 use Laravel\Nova\Nova;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Tests\Fixtures\Nova\PermissionResource;
+use Tests\Fixtures\Nova\PlainRoleResource;
+use Tests\Fixtures\Nova\QualifiedRoleResource;
 use Tests\Fixtures\Nova\RoleResource;
 use Tests\Fixtures\Nova\UserResource;
 use Tests\Fixtures\User;
@@ -14,7 +18,13 @@ use Tests\Fixtures\User;
  * A resource with no policy lets every signed-in user through them.
  */
 beforeEach(function (): void {
-    Nova::resources([UserResource::class, RoleResource::class]);
+    Nova::resources([
+        UserResource::class,
+        RoleResource::class,
+        PermissionResource::class,
+        PlainRoleResource::class,
+        QualifiedRoleResource::class,
+    ]);
 
     $this->loadMigrationsFrom(__DIR__.'/../../vendor/laravel/nova/database/migrations');
 
@@ -135,3 +145,83 @@ it('refuses an action run on roles', function (): void {
         ->postJson('/nova-api/roles/action?action=anything', ['resources' => [$this->role->id]])
         ->assertForbidden();
 });
+
+/*
+ * Nova reads `relatedResource` as a request property, which prefers the input
+ * over the route, so the URL alone does not say what is attached.
+ */
+it('refuses a role resource named in the input over the route', function (string $endpoint, string $in): void {
+    $input = ['relatedResource' => 'roles', 'roles' => $this->role->id, 'viaRelationship' => 'roles'];
+    $url = "/nova-api/users/{$this->intruder->id}/{$endpoint}/anything?editing=true&editMode=attach";
+
+    $this->actingAs($this->intruder)
+        ->postJson($in === 'query' ? $url.'&'.http_build_query($input) : $url, $in === 'query' ? [] : $input)
+        ->assertForbidden();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse();
+})->with(['attach', 'attach-morphed'])->with(['body', 'query']);
+
+/*
+ * The relation written is the one `viaRelationship` names, whatever resource
+ * the request claims to relate.
+ */
+it('refuses a write through a role relation under another resource name', function (): void {
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/users/{$this->intruder->id}/attach-morphed/users?editing=true&editMode=attach", [
+            'users' => $this->role->id,
+            'viaRelationship' => 'roles',
+        ])
+        ->assertForbidden();
+
+    $this->manager->assignRole($this->role);
+
+    $this->actingAs($this->intruder)
+        ->deleteJson("/nova-api/users/detach?viaResource=users&viaResourceId={$this->manager->id}&viaRelationship=roles", [
+            'resources' => [$this->role->id],
+        ])
+        ->assertForbidden();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse()
+        ->and($this->manager->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+it('never calls a method that is not a relation', function (): void {
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/users/{$this->intruder->id}/attach/users", ['viaRelationship' => 'delete'])
+        ->assertNotFound();
+});
+
+it('holds pivot updates from both sides to the ability', function (): void {
+    $this->manager->assignRole($this->role);
+
+    $updates = [
+        "/nova-api/users/{$this->manager->id}/update-attached/roles/{$this->role->id}" => ['roles' => $this->role->id, 'viaRelationship' => 'roles'],
+        "/nova-api/roles/{$this->role->id}/update-attached/users/{$this->manager->id}" => ['users' => $this->manager->id, 'viaRelationship' => 'users'],
+    ];
+
+    foreach ($updates as $url => $input) {
+        $this->actingAs($this->intruder)->postJson($url.'?editing=true&editMode=update-attached', $input)->assertForbidden();
+        $this->actingAs($this->manager)->postJson($url.'?editing=true&editMode=update-attached', $input)->assertOk();
+    }
+});
+
+it('holds a permission resource to the ability', function (): void {
+    $input = ['name' => 'viewThing', 'guard_name' => 'web'];
+
+    $this->actingAs($this->intruder)->postJson('/nova-api/permissions', $input)->assertForbidden();
+    expect(Permission::query()->count())->toBe(0);
+
+    $this->actingAs($this->manager)->postJson('/nova-api/permissions', $input)->assertCreated();
+    expect(Permission::query()->count())->toBe(1);
+});
+
+it('holds a plain model on a Spatie table to the ability', function (string $resource): void {
+    $url = "/nova-api/{$resource}/{$this->role->id}";
+    $input = ['name' => 'renamed', 'guard_name' => 'web'];
+
+    $this->actingAs($this->intruder)->putJson($url, $input)->assertForbidden();
+    expect($this->role->fresh()->name)->toBe('super-admin');
+
+    $this->actingAs($this->manager)->putJson($url, $input)->assertOk();
+    expect($this->role->fresh()->name)->toBe('renamed');
+})->with(['plain-roles', 'qualified-roles']);
