@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Nova\Nova;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -192,8 +194,8 @@ it('refuses a write through a role relation registered at runtime', function ():
     $this->manager->assignRole($this->role);
 
     $attach = fn (User $actor) => $this->actingAs($actor)
-        ->postJson("/nova-api/dynamic-users/{$this->intruder->id}/attach-morphed/dynamic-users?editing=true&editMode=attach", [
-            'dynamic-users' => $this->role->id,
+        ->postJson("/nova-api/dynamic-users/{$this->intruder->id}/attach-morphed/users?editing=true&editMode=attach", [
+            'users' => $this->role->id,
             'viaRelationship' => 'dynamicRoles',
         ]);
 
@@ -207,6 +209,50 @@ it('refuses a write through a role relation registered at runtime', function ():
 
     expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse()
         ->and($this->manager->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+/*
+ * A resolver may read the record, so the relation is taken from the record
+ * Nova loads. Nova reads its id from the input over the route.
+ */
+it('refuses a write through a role relation that depends on the saved record', function (bool $idInInput): void {
+    User::resolveRelationUsing('friends', static fn (User $user) => $user->belongsToMany(User::class, 'friends', 'user_id', 'friend_id'));
+    User::resolveRelationUsing('dynamicRoles', static fn (User $user) => $user->name === 'Intruder' ? $user->roles() : $user->friends());
+
+    $routeId = $idInInput ? $this->manager->id : $this->intruder->id;
+
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/dynamic-users/{$routeId}/attach-morphed/users?editing=true&editMode=attach", [
+            'users' => $this->role->id,
+            'viaRelationship' => 'dynamicRoles',
+            ...($idInInput ? ['resourceId' => $this->intruder->id] : []),
+        ])
+        ->assertForbidden();
+
+    $this->intruder->assignRole($this->role);
+
+    $this->actingAs($this->intruder)
+        ->deleteJson("/nova-api/users/detach?viaResource=dynamic-users&viaResourceId={$this->intruder->id}&viaRelationship=dynamicRoles", [
+            'resources' => 'all',
+        ])
+        ->assertForbidden();
+})->with(['id in the route' => false, 'id in the input' => true]);
+
+it('leaves a write through an unprotected relation alone', function (): void {
+    Schema::create('friends', static function (Blueprint $table): void {
+        $table->foreignId('user_id');
+        $table->foreignId('friend_id');
+    });
+    User::resolveRelationUsing('friends', static fn (User $user) => $user->belongsToMany(User::class, 'friends', 'user_id', 'friend_id'));
+
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/dynamic-users/{$this->intruder->id}/attach/users?editing=true&editMode=attach", [
+            'users' => $this->manager->id,
+            'viaRelationship' => 'friends',
+        ])
+        ->assertOk();
+
+    expect($this->intruder->friends()->count())->toBe(1);
 });
 
 it('never calls a method that is not a relation', function (): void {

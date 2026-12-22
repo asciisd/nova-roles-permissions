@@ -14,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Nova\Http\Requests\NovaRequest;
 use Laravel\Nova\Nova;
-use Laravel\Nova\Resource;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -26,11 +25,16 @@ use Symfony\Component\HttpFoundation\Response;
 class GuardNovaResourceWrites
 {
     /**
-     * The names under which a Nova request gives a resource. Each is read
-     * from the route and from the input: Nova reads most of them as request
-     * properties, where the input wins over the route.
+     * The names under which a Nova request gives a resource, each with the
+     * name of the id of the record written through, if it has one. All are
+     * read from the route and from the input: Nova reads most of them as
+     * request properties, where the input wins over the route.
      */
-    private const RESOURCE_NAMES = ['resource', 'relatedResource', 'viaResource'];
+    private const RESOURCE_NAMES = [
+        'resource' => 'resourceId',
+        'relatedResource' => null,
+        'viaResource' => 'viaResourceId',
+    ];
 
     /**
      * @param  Closure(Request): Response  $next
@@ -56,18 +60,76 @@ class GuardNovaResourceWrites
     {
         $relationship = $request->input('viaRelationship');
 
-        foreach ($this->resourcesNamedBy($request) as $resource) {
-            $model = $resource::newModel();
+        foreach (self::RESOURCE_NAMES as $name => $idName) {
+            foreach ($this->valuesOf($request, $name) as $uriKey) {
+                $resource = Nova::resourceForKey((string) $uriKey);
+                $model = $resource === null ? null : $resource::newModel();
 
-            if (! $model instanceof Model) {
+                if (! $model instanceof Model) {
+                    continue;
+                }
+
+                if ($this->isProtected($model)) {
+                    return true;
+                }
+
+                if ($idName !== null && is_string($relationship) && $this->relationIsProtected(
+                    $request, $resource, $model, $this->valuesOf($request, $idName), $relationship,
+                )) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<int, int|string>
+     */
+    private function valuesOf(Request $request, string $name): array
+    {
+        return array_values(array_unique(array_filter(
+            [$request->route($name), $request->input($name)],
+            static fn (mixed $value): bool => is_string($value) || is_int($value),
+        )));
+    }
+
+    /**
+     * Nova writes through the relation the request names, even when the
+     * related resource it names is another one. The relation is taken from
+     * the saved record, as Nova takes it, because a relation may depend on
+     * the record's attributes; an empty model stands in when there is none.
+     *
+     * @param  class-string<\Laravel\Nova\Resource>  $resource
+     * @param  array<int, int|string>  $ids
+     */
+    private function relationIsProtected(Request $request, string $resource, Model $model, array $ids, string $relationship): bool
+    {
+        $records = $ids === [] ? [] : $model->newQueryWithoutScopes()->whereKey($ids)->get()->all();
+
+        foreach ($records === [] ? [$model] : $records as $record) {
+            // Only called once Nova's own check accepts it, so a request
+            // cannot call any other method of the model.
+            if (
+                ! $this->isRelation($request, $resource, $record, $relationship)
+                && ! $this->isRelation($request, $resource, $model, $relationship)
+            ) {
                 continue;
             }
 
-            if ($this->isProtected($model)) {
-                return true;
+            // Called as Nova calls it, so relations that are not declared
+            // methods (`resolveRelationUsing()`) are found too.
+            try {
+                $relation = $record->{$relationship}();
+            } catch (BadMethodCallException) {
+                continue;
             }
 
-            if (is_string($relationship) && $this->relationIsProtected($request, $resource, $model, $relationship)) {
+            if ($relation instanceof Relation && (
+                $this->isProtected($relation->getRelated())
+                || ($relation instanceof BelongsToMany && $this->isProtectedTable($relation->getTable()))
+            )) {
                 return true;
             }
         }
@@ -76,49 +138,11 @@ class GuardNovaResourceWrites
     }
 
     /**
-     * @return array<int, class-string<\Laravel\Nova\Resource>>
-     */
-    private function resourcesNamedBy(Request $request): array
-    {
-        $resources = [];
-
-        foreach (self::RESOURCE_NAMES as $name) {
-            foreach ([$request->route($name), $request->input($name)] as $uriKey) {
-                if (is_string($uriKey) && ($resource = Nova::resourceForKey($uriKey)) !== null) {
-                    $resources[] = $resource;
-                }
-            }
-        }
-
-        return array_values(array_unique($resources));
-    }
-
-    /**
-     * Nova writes through the relation the request names, even when the
-     * related resource it names is another one. The relation is only called
-     * once Nova's own check accepts it, so a request cannot call any other
-     * method of the model.
-     *
      * @param  class-string<\Laravel\Nova\Resource>  $resource
      */
-    private function relationIsProtected(Request $request, string $resource, Model $model, string $relationship): bool
+    private function isRelation(Request $request, string $resource, Model $model, string $relationship): bool
     {
-        if (! (new $resource($model))->hasRelatableFieldOrRelationship(NovaRequest::createFrom($request), $relationship)) {
-            return false;
-        }
-
-        // Called as Nova calls it, so relations that are not declared methods
-        // (`resolveRelationUsing()`) are found too.
-        try {
-            $relation = $model->{$relationship}();
-        } catch (BadMethodCallException) {
-            return false;
-        }
-
-        return $relation instanceof Relation && (
-            $this->isProtected($relation->getRelated())
-            || ($relation instanceof BelongsToMany && $this->isProtectedTable($relation->getTable()))
-        );
+        return (new $resource($model))->hasRelatableFieldOrRelationship(NovaRequest::createFrom($request), $relationship);
     }
 
     /**
