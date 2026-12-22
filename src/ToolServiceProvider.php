@@ -6,6 +6,7 @@ namespace Asciisd\NovaRolesPermissions;
 
 use Asciisd\NovaRolesPermissions\Console\CreateCrudPermissionsCommand;
 use Asciisd\NovaRolesPermissions\Http\Middleware\Authorize;
+use Asciisd\NovaRolesPermissions\Http\Middleware\GuardNovaResourceWrites;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Nova\Http\Middleware\Authenticate;
@@ -31,7 +32,19 @@ class ToolServiceProvider extends ServiceProvider
 
         $this->app->booted(function (): void {
             $this->routes();
+            $this->guardNovaResources();
         });
+    }
+
+    /**
+     * Appended to Nova's API group once every provider has booted: Nova
+     * builds the group in its own boot, which would replace an earlier push.
+     * The group is resolved per request, so this also holds with cached
+     * routes, and it runs after Nova has authenticated the user.
+     */
+    protected function guardNovaResources(): void
+    {
+        Route::pushMiddlewareToGroup('nova:api', GuardNovaResourceWrites::class);
     }
 
     protected function routes(): void
