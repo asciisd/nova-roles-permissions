@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Asciisd\NovaRolesPermissions\Http\Middleware;
 
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
+use BadMethodCallException;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -102,14 +103,17 @@ class GuardNovaResourceWrites
      */
     private function relationIsProtected(Request $request, string $resource, Model $model, string $relationship): bool
     {
-        if (
-            ! method_exists($model, $relationship)
-            || ! (new $resource($model))->hasRelatableFieldOrRelationship(NovaRequest::createFrom($request), $relationship)
-        ) {
+        if (! (new $resource($model))->hasRelatableFieldOrRelationship(NovaRequest::createFrom($request), $relationship)) {
             return false;
         }
 
-        $relation = $model->{$relationship}();
+        // Called as Nova calls it, so relations that are not declared methods
+        // (`resolveRelationUsing()`) are found too.
+        try {
+            $relation = $model->{$relationship}();
+        } catch (BadMethodCallException) {
+            return false;
+        }
 
         return $relation instanceof Relation && (
             $this->isProtected($relation->getRelated())

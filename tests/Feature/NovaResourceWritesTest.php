@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Gate;
 use Laravel\Nova\Nova;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Tests\Fixtures\Nova\DynamicUserResource;
 use Tests\Fixtures\Nova\PermissionResource;
 use Tests\Fixtures\Nova\PlainRoleResource;
 use Tests\Fixtures\Nova\QualifiedRoleResource;
@@ -20,6 +21,7 @@ use Tests\Fixtures\User;
 beforeEach(function (): void {
     Nova::resources([
         UserResource::class,
+        DynamicUserResource::class,
         RoleResource::class,
         PermissionResource::class,
         PlainRoleResource::class,
@@ -178,6 +180,28 @@ it('refuses a write through a role relation under another resource name', functi
     $this->actingAs($this->intruder)
         ->deleteJson("/nova-api/users/detach?viaResource=users&viaResourceId={$this->manager->id}&viaRelationship=roles", [
             'resources' => [$this->role->id],
+        ])
+        ->assertForbidden();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse()
+        ->and($this->manager->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+it('refuses a write through a role relation registered at runtime', function (): void {
+    User::resolveRelationUsing('dynamicRoles', static fn (User $user) => $user->roles());
+    $this->manager->assignRole($this->role);
+
+    $attach = fn (User $actor) => $this->actingAs($actor)
+        ->postJson("/nova-api/dynamic-users/{$this->intruder->id}/attach-morphed/dynamic-users?editing=true&editMode=attach", [
+            'dynamic-users' => $this->role->id,
+            'viaRelationship' => 'dynamicRoles',
+        ]);
+
+    $attach($this->intruder)->assertForbidden();
+
+    $this->actingAs($this->intruder)
+        ->deleteJson("/nova-api/dynamic-users/detach?viaResource=dynamic-users&viaResourceId={$this->manager->id}&viaRelationship=dynamicRoles", [
+            'resources' => 'all',
         ])
         ->assertForbidden();
 
