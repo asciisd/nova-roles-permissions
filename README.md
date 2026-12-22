@@ -83,6 +83,16 @@ Gate::define('manageRolesAndPermissions', fn ($user) => $user->hasRole('super-ad
 > - Prefer a role-based Gate (`hasRole('super-admin')`) over a permission-based one, and list that role in `system_roles` so it cannot be renamed or deleted (or in `locked_roles` to make it fully read-only).
 > - The package refuses changes that would remove your own access: a permission sync, a rename or a member removal after which you would no longer pass the Gate is rolled back with a 422 ("This change would remove your own access to roles and permissions."). You also cannot remove yourself from a role.
 
+### Nova's own resource endpoints
+
+If your app also registers Nova resources for users, roles or permissions, Nova's API can write roles without passing this tool: `POST /nova-api/users/{id}/attach/roles` attaches a role, and a resource with no policy (or a policy without `attachAnyRole` / `attachRole`) allows it for every signed-in Nova user.
+
+The package closes that path. Every write request to Nova's API (anything but `GET`/`HEAD`/`OPTIONS`) that names a role or permission resource needs the same ability as the tool, on top of whatever the resource's policy allows. That covers attach, detach and pivot updates from either side of the relation, and create, update, delete, restore and actions on the role and permission resources. A resource is matched by its model: Spatie's role or permission class, or any model stored in one of Spatie's tables.
+
+Not covered, because the request names no role or permission resource: a field on another resource's own form that writes roles (a select or checkbox group filled with `fillUsing`, or a third-party roles field), a Nova action on your user resource that assigns roles, and routes outside Nova. Guard those with `canSee()`, `canRun()` or a policy.
+
+Set `guard_nova_resources` to `false` to turn the check off.
+
 ## Configuration
 
 `config/nova-roles-permissions.php`:
@@ -93,6 +103,7 @@ Gate::define('manageRolesAndPermissions', fn ($user) => $user->hasRole('super-ad
 | `user_model` | `null` | Model listed as role members (must use `HasRoles`). `null` uses the guard's provider model; an exception names this key when neither resolves. |
 | `user_title` | `'name'` | Attribute shown as a member's title. `email` is the subtitle when present. Members and candidates are sorted by it in SQL, so it must be a real column, not an accessor. |
 | `ability` | `'manageRolesAndPermissions'` | Gate ability that authorizes the tool. |
+| `guard_nova_resources` | `true` | Hold writes to role and permission resources through Nova's own API (attach, detach, create, update, delete, actions) to the same ability. See [Nova's own resource endpoints](#novas-own-resource-endpoints). |
 | `system_roles` | `[]` | Role names that cannot be renamed or deleted. Permissions and members stay editable. |
 | `locked_roles` | `[]` | Role names shown read-only: no rename, delete, permission or member changes. |
 | `restricted_permissions` | `[]` | Permission names or `prefix*` patterns that require a confirm step before being granted. |

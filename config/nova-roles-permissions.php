@@ -50,6 +50,22 @@ return [
     'ability' => 'manageRolesAndPermissions',
 
     /*
+    |--------------------------------------------------------------------------
+    | Guard Nova's own resource endpoints
+    |--------------------------------------------------------------------------
+    |
+    | Nova resources over your user, role or permission models write roles
+    | through Nova's API (attach, detach, create, update, delete, actions),
+    | not through this tool. When true, every such write that names a role
+    | or permission resource also needs the ability above, whatever the
+    | resource's policy allows. Turn it off only if your policies already
+    | cover `attachAnyRole`, `attachRole`, `detachRole` and the like.
+    |
+    */
+
+    'guard_nova_resources' => true,
+
+    /*
     | Role names that cannot be renamed or deleted (your code depends on
     | them). Their permissions and members stay editable.
     */

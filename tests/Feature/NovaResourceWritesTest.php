@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Gate;
+use Laravel\Nova\Nova;
+use Spatie\Permission\Models\Role;
+use Tests\Fixtures\Nova\RoleResource;
+use Tests\Fixtures\Nova\UserResource;
+use Tests\Fixtures\User;
+
+/*
+ * Nova's own resource endpoints write roles without passing the tool's API.
+ * A resource with no policy lets every signed-in user through them.
+ */
+beforeEach(function (): void {
+    Nova::resources([UserResource::class, RoleResource::class]);
+
+    $this->loadMigrationsFrom(__DIR__.'/../../vendor/laravel/nova/database/migrations');
+
+    $this->manager = $this->createUser('Manager');
+    $this->intruder = $this->createUser('Intruder');
+    $this->role = Role::create(['name' => 'super-admin', 'guard_name' => 'web']);
+
+    $this->defineAbility(fn (User $user): bool => $user->is($this->manager));
+});
+
+afterEach(function (): void {
+    Nova::$resources = [];
+});
+
+it('refuses a role attached to a user through the user resource', function (string $endpoint): void {
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/users/{$this->intruder->id}/{$endpoint}/roles?editing=true&editMode=attach", [
+            'roles' => $this->role->id,
+            'viaRelationship' => 'roles',
+        ])
+        ->assertForbidden();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse();
+})->with(['attach', 'attach-morphed']);
+
+it('refuses a user attached to a role through the role resource', function (): void {
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/roles/{$this->role->id}/attach-morphed/users?editing=true&editMode=attach", [
+            'users' => $this->intruder->id,
+            'viaRelationship' => 'users',
+        ])
+        ->assertForbidden();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse();
+});
+
+it('refuses a role detached through the user resource', function (): void {
+    $this->manager->assignRole($this->role);
+
+    $this->actingAs($this->intruder)
+        ->deleteJson("/nova-api/roles/detach?viaResource=users&viaResourceId={$this->manager->id}&viaRelationship=roles", [
+            'resources' => [$this->role->id],
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($this->intruder)
+        ->deleteJson("/nova-api/users/detach?viaResource=roles&viaResourceId={$this->role->id}&viaRelationship=users", [
+            'resources' => [$this->manager->id],
+        ])
+        ->assertForbidden();
+
+    expect($this->manager->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+it('refuses a role created, renamed or deleted through the role resource', function (): void {
+    $this->actingAs($this->intruder)
+        ->postJson('/nova-api/roles', ['name' => 'mine', 'guard_name' => 'web'])
+        ->assertForbidden();
+
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/roles/{$this->role->id}", ['name' => 'renamed', 'guard_name' => 'web'])
+        ->assertForbidden();
+
+    $this->actingAs($this->intruder)
+        ->deleteJson('/nova-api/roles', ['resources' => [$this->role->id]])
+        ->assertForbidden();
+
+    expect(Role::query()->pluck('name')->all())->toBe(['super-admin']);
+});
+
+it('lets a user the ability grants attach a role through the user resource', function (): void {
+    $target = $this->createUser('Target');
+
+    $this->actingAs($this->manager)
+        ->postJson("/nova-api/users/{$target->id}/attach-morphed/roles?editing=true&editMode=attach", [
+            'roles' => $this->role->id,
+            'viaRelationship' => 'roles',
+        ])
+        ->assertOk();
+
+    expect($target->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+it('leaves reads and other resources alone', function (): void {
+    $this->actingAs($this->intruder)->getJson('/nova-api/roles')->assertOk();
+
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/users/{$this->intruder->id}", ['name' => 'Renamed', 'email' => $this->intruder->email])
+        ->assertOk();
+
+    expect($this->intruder->fresh()->name)->toBe('Renamed');
+});
+
+it('can be switched off', function (): void {
+    config()->set('nova-roles-permissions.guard_nova_resources', false);
+
+    $this->actingAs($this->intruder)
+        ->postJson("/nova-api/users/{$this->intruder->id}/attach-morphed/roles?editing=true&editMode=attach", [
+            'roles' => $this->role->id,
+            'viaRelationship' => 'roles',
+        ])
+        ->assertOk();
+});
+
+it('refuses everyone when the ability is not defined', function (): void {
+    Gate::define('manageRolesAndPermissions', static fn (): bool => false);
+
+    $this->actingAs($this->manager)
+        ->postJson("/nova-api/users/{$this->manager->id}/attach-morphed/roles?editing=true&editMode=attach", [
+            'roles' => $this->role->id,
+            'viaRelationship' => 'roles',
+        ])
+        ->assertForbidden();
+});
+
+it('refuses an action run on roles', function (): void {
+    $this->actingAs($this->intruder)
+        ->postJson('/nova-api/roles/action?action=anything', ['resources' => [$this->role->id]])
+        ->assertForbidden();
+});

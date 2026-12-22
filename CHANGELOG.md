@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 - 2026-12-22
+
+### Security
+
+- Roles could be attached without the tool's ability through Nova's own resource API (`POST /nova-api/{resource}/{id}/attach/{relatedResource}` and the related detach, create, update, delete and action routes) in apps that register Nova resources for users, roles or permissions without attach policies. Every write to Nova's API that names a role or permission resource now needs the tool's ability as well. Upgrade if your app has such resources.
+
+### Added
+
+- `guard_nova_resources` config key (default `true`) to turn that check off.
+
+### Upgrading
+
+- A user who changed roles through a Nova resource without holding the tool's ability now gets a 403. Grant the ability, or set `guard_nova_resources` to `false` if your policies already cover it.
+- If you published the config file, add `'guard_nova_resources' => true`. Without the key the check is on.
+
 ## 1.1.2 - 2026-12-21
 
 ### Added
