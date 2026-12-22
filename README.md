@@ -89,7 +89,14 @@ If your app also registers Nova resources for users, roles or permissions, Nova'
 
 The package closes that path. Every write request to Nova's API (anything but `GET`/`HEAD`/`OPTIONS`) that names a role or permission resource needs the same ability as the tool, on top of whatever the resource's policy allows. That covers attach, detach and pivot updates from either side of the relation, and create, update, delete, restore and actions on the role and permission resources. A resource is matched by its model: Spatie's role or permission class, or any model stored in one of Spatie's tables. The names are read from both the URL and the input, and the relation in `viaRelationship` is checked too, so a write cannot reach a role relation under another resource's name. Tables are compared by name on every connection, so a resource over an unrelated table that is also called `roles` needs the ability as well.
 
-Not covered, because the request names no role or permission resource: a field on another resource's own form that writes roles (a select or checkbox group filled with `fillUsing`, or a third-party roles field), a Nova action on your user resource that assigns roles, and routes outside Nova. Guard those with `canSee()`, `canRun()` or a policy.
+Roles or permissions edited on another resource's own form with Nova's `Tag` field are covered as well: a create or update that would change them needs the ability, and one that posts the current values back does not.
+
+Not covered:
+
+- Other fields and actions that write roles themselves: a select or checkbox group filled with `fillUsing`, a third-party roles field, a `Repeater` over a pivot model, or an action on your user resource that assigns roles. Guard those with `canSee()`, `canRun()` or a policy.
+- Taking over the account of someone who holds the ability. A user resource with no `update` policy lets any Nova user change that person's email or password, and Nova's `Impersonatable` trait allows impersonating anyone by default. Add a user policy, and make `canBeImpersonated()` return `false` for those accounts.
+- Deleting a user, which also removes that user's roles. Add a `delete` policy.
+- Routes outside Nova.
 
 Set `guard_nova_resources` to `false` to turn the check off.
 

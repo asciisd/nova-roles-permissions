@@ -3,17 +3,22 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Nova\Nova;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\Fixtures\Nova\DynamicUserResource;
 use Tests\Fixtures\Nova\PermissionResource;
 use Tests\Fixtures\Nova\PlainRoleResource;
 use Tests\Fixtures\Nova\QualifiedRoleResource;
+use Tests\Fixtures\Nova\RenamedPlainRoleResource;
 use Tests\Fixtures\Nova\RoleResource;
+use Tests\Fixtures\Nova\TagUserResource;
 use Tests\Fixtures\Nova\UserResource;
+use Tests\Fixtures\Tables\RenamedTableRole;
 use Tests\Fixtures\User;
 
 /*
@@ -24,6 +29,7 @@ beforeEach(function (): void {
     Nova::resources([
         UserResource::class,
         DynamicUserResource::class,
+        TagUserResource::class,
         RoleResource::class,
         PermissionResource::class,
         PlainRoleResource::class,
@@ -295,3 +301,94 @@ it('holds a plain model on a Spatie table to the ability', function (string $res
     $this->actingAs($this->manager)->putJson($url, $input)->assertOk();
     expect($this->role->fresh()->name)->toBe('renamed');
 })->with(['plain-roles', 'qualified-roles']);
+
+/*
+ * Nova's Tag field syncs a relation from the user form, so the request names
+ * neither a role resource nor a relation.
+ */
+it('refuses roles and permissions changed with a Tag field', function (): void {
+    $permission = Permission::create(['name' => 'viewThing', 'guard_name' => 'web']);
+    $this->manager->assignRole($this->role);
+    $tags = static fn (int $id): string => (string) json_encode([['value' => $id]]);
+    $as = fn (string $method, string $url, array $input) => $this->actingAs($this->intruder)->json($method, $url, $input);
+    $own = ['name' => 'Intruder', 'email' => $this->intruder->email];
+
+    $as('PUT', "/nova-api/tag-users/{$this->intruder->id}", [...$own, 'roles' => $tags($this->role->id)])->assertForbidden();
+    $as('PUT', "/nova-api/tag-users/{$this->intruder->id}", [...$own, 'permissions' => $tags($permission->id)])->assertForbidden();
+    $as('POST', '/nova-api/tag-users', ['name' => 'New', 'email' => 'new@example.com', 'roles' => $tags($this->role->id)])->assertForbidden();
+    // Nova syncs a field missing from the input to an empty list.
+    $as('PUT', "/nova-api/tag-users/{$this->manager->id}", ['name' => 'Manager', 'email' => $this->manager->email])->assertForbidden();
+    // Nova reads the id of the record from the input over the route.
+    $as('PUT', "/nova-api/tag-users/{$this->intruder->id}", [...$own, 'resourceId' => $this->manager->id])->assertForbidden();
+
+    expect($this->intruder->fresh()->roles)->toBeEmpty()
+        ->and($this->intruder->fresh()->permissions)->toBeEmpty()
+        ->and($this->manager->fresh()->hasRole('super-admin'))->toBeTrue()
+        ->and(User::query()->where('email', 'new@example.com')->exists())->toBeFalse();
+});
+
+it('allows a form with a Tag field that changes no role', function (): void {
+    $this->manager->assignRole($this->role);
+
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/tag-users/{$this->manager->id}", [
+            'name' => 'Renamed',
+            'email' => $this->manager->email,
+            'roles' => json_encode([['value' => $this->role->id]]),
+        ])
+        ->assertOk();
+    $this->actingAs($this->intruder)
+        ->postJson('/nova-api/tag-users', ['name' => 'New', 'email' => 'new@example.com'])
+        ->assertCreated();
+
+    expect($this->manager->fresh()->name)->toBe('Renamed')
+        ->and($this->manager->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+it('lets a user the ability grants change roles with a Tag field', function (): void {
+    $this->actingAs($this->manager)
+        ->putJson("/nova-api/tag-users/{$this->intruder->id}", [
+            'name' => 'Intruder',
+            'email' => $this->intruder->email,
+            'roles' => json_encode([['value' => $this->role->id]]),
+        ])
+        ->assertOk();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeTrue();
+});
+
+it('reads a record id that is not a string or an integer', function (string $id): void {
+    User::resolveRelationUsing('friends', static fn (User $user) => $user->belongsToMany(User::class, 'friends', 'user_id', 'friend_id'));
+    User::resolveRelationUsing('dynamicRoles', static fn (User $user) => $user->id === (int) json_decode($id) ? $user->roles() : $user->friends());
+    $routeId = $this->createUser('Other')->id;
+
+    $this->actingAs($this->intruder)->call(
+        'POST',
+        "/nova-api/dynamic-users/{$routeId}/attach-morphed/users?editing=true&editMode=attach",
+        server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+        content: "{\"users\":{$this->role->id},\"viaRelationship\":\"dynamicRoles\",\"resourceId\":{$id}}",
+    )->assertForbidden();
+
+    expect(DB::table('model_has_roles')->count())->toBe(0);
+})->with(['float' => '2.0', 'boolean' => 'true']);
+
+it('leaves a missing record to Nova', function (): void {
+    User::resolveRelationUsing('dynamicRoles', static fn (User $user) => strlen($user->name) > 0 ? $user->roles() : $user->roles());
+
+    $this->actingAs($this->manager)
+        ->postJson('/nova-api/dynamic-users/999/attach-morphed/users?editing=true&editMode=attach', [
+            'users' => $this->role->id,
+            'viaRelationship' => 'dynamicRoles',
+        ])
+        ->assertNotFound();
+});
+
+it('protects the table the role class names', function (): void {
+    Schema::rename('roles', 'plain_roles');
+    app(PermissionRegistrar::class)->setRoleClass(RenamedTableRole::class);
+    Nova::resources([RenamedPlainRoleResource::class]);
+
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/renamed-plain-roles/{$this->role->id}", ['name' => 'renamed', 'guard_name' => 'web'])
+        ->assertForbidden();
+});
