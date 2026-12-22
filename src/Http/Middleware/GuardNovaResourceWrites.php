@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace Asciisd\NovaRolesPermissions\Http\Middleware;
 
 use Asciisd\NovaRolesPermissions\NovaRolesPermissions;
+use Asciisd\NovaRolesPermissions\Support\ProtectedTables;
+use Asciisd\NovaRolesPermissions\Support\RefusedPivotWrites;
 use BadMethodCallException;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Laravel\Nova\Fields\Tag;
 use Laravel\Nova\Http\Controllers\ResourceStoreController;
 use Laravel\Nova\Http\Controllers\ResourceUpdateController;
@@ -30,6 +31,8 @@ use Throwable;
  */
 class GuardNovaResourceWrites
 {
+    private const REFUSAL = 'Roles and permissions can only be changed by a user allowed to manage them.';
+
     /**
      * The names under which a Nova request gives a resource, each with the
      * name of the id of the record written through, if it has one. All are
@@ -48,23 +51,18 @@ class GuardNovaResourceWrites
     public function handle(Request $request, Closure $next): Response
     {
         if (
-            NovaRolesPermissions::config('guard_nova_resources', true)
-            && ! $request->isMethodSafe()
-            && $this->needsAbility($request)
+            ! NovaRolesPermissions::config('guard_nova_resources', true)
+            || $request->isMethodSafe()
+            || NovaRolesPermissions::authorizedFor($request->user(NovaRolesPermissions::guard()))
         ) {
-            abort(403, 'Roles and permissions can only be changed by a user allowed to manage them.');
+            return $next($request);
         }
 
-        return $next($request);
-    }
+        abort_if($this->writesRolesOrPermissions($request), 403, self::REFUSAL);
 
-    /**
-     * Asked only of a user the ability does not grant.
-     */
-    private function needsAbility(Request $request): bool
-    {
-        return ! NovaRolesPermissions::authorizedFor($request->user(NovaRolesPermissions::guard()))
-            && ($this->writesRolesOrPermissions($request) || $this->changesProtectedTags($request));
+        $unchanged = $this->unchangedTagRelations($request);
+
+        return $unchanged === [] ? $next($request) : RefusedPivotWrites::during($unchanged, static fn (): Response => $next($request));
     }
 
     private function writesRolesOrPermissions(Request $request): bool
@@ -173,24 +171,30 @@ class GuardNovaResourceWrites
      * Nova's Tag field syncs a relation while a form is saved, so neither the
      * related resource nor the relation is named in the request. Only a
      * change is refused: a form that posts the current roles back is fine.
+     * The relations of a saved record that stay as they are are returned, to
+     * be held to that until the form is saved.
+     *
+     * @return array<int, BelongsToMany>
      */
-    private function changesProtectedTags(Request $request): bool
+    private function unchangedTagRelations(Request $request): array
     {
         $controller = $request->route()?->getControllerClass();
         $creates = $controller === ResourceStoreController::class;
 
         if (! $creates && $controller !== ResourceUpdateController::class) {
-            return false;
+            return [];
         }
 
         $resource = Nova::resourceForKey((string) $request->route('resource'));
         $model = $resource === null ? null : $resource::newModel();
 
         if (! $model instanceof Model) {
-            return false;
+            return [];
         }
 
         $novaRequest = $creates ? CreateResourceRequest::createFrom($request) : UpdateResourceRequest::createFrom($request);
+
+        $unchanged = [];
 
         foreach ($creates ? [$model] : $this->records($model, $this->valuesOf($request, 'resourceId')) as $record) {
             $form = new $resource($record);
@@ -205,16 +209,22 @@ class GuardNovaResourceWrites
             foreach ($tags as $tag) {
                 $relation = $record->{$tag->attribute}();
 
-                if (
-                    $this->isProtectedRelation($relation)
-                    && $this->postedTags($request, $tag->attribute) !== ($creates ? [] : $this->sorted($relation->allRelatedIds()->all()))
-                ) {
-                    return true;
+                if (! $this->isProtectedRelation($relation)) {
+                    continue;
+                }
+
+                $current = $creates ? [] : $this->sorted($relation->allRelatedIds()->all());
+
+                abort_if($this->postedTags($request, $tag->attribute) !== $current, 403, self::REFUSAL);
+
+                // A record that is only being created has no roles to lose.
+                if (! $creates) {
+                    $unchanged[] = $relation;
                 }
             }
         }
 
-        return false;
+        return $unchanged;
     }
 
     /**
@@ -249,7 +259,10 @@ class GuardNovaResourceWrites
     {
         return $relation instanceof Relation && (
             $this->isProtected($relation->getRelated())
-            || ($relation instanceof BelongsToMany && $this->isProtectedTable($relation->getTable()))
+            || ($relation instanceof BelongsToMany && (
+                ProtectedTables::contains($relation->getTable(), $relation->getRelated()->getConnection())
+                || ProtectedTables::contains($relation->getTable(), $relation->getParent()->getConnection())
+            ))
         );
     }
 
@@ -261,24 +274,6 @@ class GuardNovaResourceWrites
     {
         return $model instanceof (NovaRolesPermissions::roleClass())
             || $model instanceof (NovaRolesPermissions::permissionClass())
-            || $this->isProtectedTable($model->getTable());
-    }
-
-    /**
-     * Compared without the schema, so `main.roles` is `roles`. The connection
-     * is ignored on purpose: two connections can reach the same database, and
-     * refusing too much is the safe mistake here.
-     */
-    private function isProtectedTable(string $table): bool
-    {
-        $name = static fn (string $table): string => Str::lower(Str::afterLast($table, '.'));
-
-        $protected = [
-            ...array_values((array) config('permission.table_names', [])),
-            (new (NovaRolesPermissions::roleClass()))->getTable(),
-            (new (NovaRolesPermissions::permissionClass()))->getTable(),
-        ];
-
-        return in_array($name($table), array_map($name, $protected), true);
+            || ProtectedTables::contains($model->getTable(), $model->getConnection());
     }
 }

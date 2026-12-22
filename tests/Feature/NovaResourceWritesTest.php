@@ -17,7 +17,9 @@ use Tests\Fixtures\Nova\QualifiedRoleResource;
 use Tests\Fixtures\Nova\RenamedPlainRoleResource;
 use Tests\Fixtures\Nova\RoleResource;
 use Tests\Fixtures\Nova\TagUserResource;
+use Tests\Fixtures\Nova\UnprefixedRoleResource;
 use Tests\Fixtures\Nova\UserResource;
+use Tests\Fixtures\Tables\PrefixedRole;
 use Tests\Fixtures\Tables\RenamedTableRole;
 use Tests\Fixtures\User;
 
@@ -391,4 +393,62 @@ it('protects the table the role class names', function (): void {
     $this->actingAs($this->intruder)
         ->putJson("/nova-api/renamed-plain-roles/{$this->role->id}", ['name' => 'renamed', 'guard_name' => 'web'])
         ->assertForbidden();
+});
+
+it('protects a role table reached through a connection prefix', function (): void {
+    config()->set('database.connections.prefixed', [...config('database.connections.testing'), 'prefix' => 'tenant_']);
+    app(PermissionRegistrar::class)->setRoleClass(PrefixedRole::class);
+    Schema::rename('roles', 'tenant_roles');
+    Nova::resources([UnprefixedRoleResource::class]);
+
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/unprefixed-roles/{$this->role->id}", ['name' => 'renamed', 'guard_name' => 'web'])
+        ->assertForbidden();
+
+    expect(DB::table('tenant_roles')->value('name'))->toBe('super-admin');
+});
+
+/*
+ * Another request may change the roles after they are compared and before
+ * Nova syncs them. It is played here on the PDO, as another process would
+ * write: past this request's own query listeners.
+ */
+it('does not undo a role change made while the form is saved', function (bool $revoked): void {
+    $target = $this->createUser('Target');
+    $insert = "insert into model_has_roles (role_id, model_type, model_id) values ({$this->role->id}, '".User::class."', {$target->id})";
+    $delete = 'delete from model_has_roles';
+
+    if ($revoked) {
+        $target->assignRole($this->role);
+    }
+
+    $changed = false;
+    User::updating(static function () use (&$changed, $revoked, $insert, $delete): void {
+        if (! $changed) {
+            $changed = true;
+            DB::connection()->getPdo()->exec($revoked ? $delete : $insert);
+        }
+    });
+
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/tag-users/{$target->id}", [
+            'name' => 'Renamed',
+            'email' => $target->email,
+            'roles' => json_encode($revoked ? [['value' => $this->role->id]] : []),
+        ])
+        ->assertForbidden();
+
+    expect($changed)->toBeTrue();
+})->with(['a role revoked meanwhile' => true, 'a role granted meanwhile' => false]);
+
+it('refuses pivot writes only while the form is saved', function (): void {
+    $this->actingAs($this->intruder)
+        ->putJson("/nova-api/tag-users/{$this->intruder->id}", ['name' => 'Renamed', 'email' => $this->intruder->email])
+        ->assertOk();
+
+    $this->intruder->assignRole($this->role);
+    $this->intruder->removeRole($this->role);
+    $this->intruder->assignRole($this->role);
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeTrue();
 });

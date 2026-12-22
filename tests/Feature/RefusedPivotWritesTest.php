@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+use Asciisd\NovaRolesPermissions\Support\ProtectedTables;
+use Asciisd\NovaRolesPermissions\Support\RefusedPivotWrites;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+it('refuses every kind of write to the pivot table', function (Closure $write): void {
+    RefusedPivotWrites::during([$this->createUser()->roles()], $write);
+})->with([
+    'insert' => [static fn () => DB::table('model_has_roles')->insert(['role_id' => 1, 'model_type' => 'x', 'model_id' => 1])],
+    'insert or ignore' => [static fn () => DB::table('model_has_roles')->insertOrIgnore(['role_id' => 1, 'model_type' => 'x', 'model_id' => 1])],
+    'update' => [static fn () => DB::table('model_has_roles')->update(['role_id' => 2])],
+    'delete' => [static fn () => DB::table('model_has_roles')->where('role_id', 1)->delete()],
+    'schema-qualified delete' => [static fn () => DB::table('main.model_has_roles')->delete()],
+])->throws(HttpException::class);
+
+it('lets reads and writes to other tables pass', function (): void {
+    $user = $this->createUser();
+
+    RefusedPivotWrites::during([$user->roles()], static function () use ($user): void {
+        DB::table('model_has_roles')->get();
+        $user->update(['name' => 'delete from model_has_roles']);
+    });
+
+    expect($user->fresh()->name)->toBe('delete from model_has_roles');
+});
+
+it('stops refusing after a failure', function (): void {
+    $user = $this->createUser();
+
+    try {
+        RefusedPivotWrites::during([$user->roles()], static fn () => throw new RuntimeException('failed'));
+    } catch (RuntimeException) {
+        // Expected.
+    }
+
+    expect(DB::table('model_has_roles')->delete())->toBe(0);
+});
+
+it('matches a pivot table stored under a prefix', function (): void {
+    config()->set('database.connections.prefixed', [...config('database.connections.testing'), 'prefix' => 'tenant_']);
+
+    expect(ProtectedTables::nameInDatabase('model_has_roles', DB::connection('prefixed')))->toBe('tenant_model_has_roles')
+        ->and(ProtectedTables::contains('model_has_roles', DB::connection('prefixed')))->toBeTrue()
+        ->and(ProtectedTables::contains('tenant_model_has_roles', DB::connection()))->toBeFalse()
+        ->and(ProtectedTables::contains('users', DB::connection()))->toBeFalse();
+});
