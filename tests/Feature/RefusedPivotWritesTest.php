@@ -14,6 +14,8 @@ it('refuses every kind of write to the pivot table', function (Closure $write): 
     'insert or ignore' => [static fn () => DB::table('model_has_roles')->insertOrIgnore(['role_id' => 1, 'model_type' => 'x', 'model_id' => 1])],
     'update' => [static fn () => DB::table('model_has_roles')->update(['role_id' => 2])],
     'delete' => [static fn () => DB::table('model_has_roles')->where('role_id', 1)->delete()],
+    'delete with a subquery' => [static fn () => DB::table('model_has_roles')->whereIn('role_id', DB::table('roles')->select('id'))->delete()],
+    'delete with a limit' => [static fn () => DB::table('model_has_roles')->limit(1)->delete()],
     'schema-qualified delete' => [static fn () => DB::table('main.model_has_roles')->delete()],
 ])->throws(HttpException::class);
 
@@ -48,3 +50,16 @@ it('matches a pivot table stored under a prefix', function (): void {
         ->and(ProtectedTables::contains('tenant_model_has_roles', DB::connection()))->toBeFalse()
         ->and(ProtectedTables::contains('users', DB::connection()))->toBeFalse();
 });
+
+it('finds the table a statement writes in every grammar', function (string $sql, string $table): void {
+    $pattern = (new ReflectionClassConstant(RefusedPivotWrites::class, 'TARGET'))->getValue();
+
+    expect(preg_match($pattern, $sql, $matches))->toBe(1)
+        ->and($matches[1])->toBe($table);
+})->with([
+    'mysql delete with a join' => ['delete `pivot` from `pivot` inner join `roles` on `a` = `b`', '`pivot`'],
+    'mysql insert ignore' => ['insert ignore into `pivot` (`a`) values (?)', '`pivot`'],
+    'mysql update with a join' => ['update `pivot` inner join `roles` on `a` = `b` set `c` = ?', '`pivot`'],
+    'postgres delete with a join' => ['delete from "app"."pivot" where "ctid" in (select "x" from "roles")', '"app"."pivot"'],
+    'sql server delete with a limit' => ['delete top (1) from [pivot] where [a] in (select [id] from [roles])', '[pivot]'],
+]);

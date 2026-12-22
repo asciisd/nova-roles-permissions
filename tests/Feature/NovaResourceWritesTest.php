@@ -452,3 +452,31 @@ it('refuses pivot writes only while the form is saved', function (): void {
 
     expect($this->intruder->fresh()->hasRole('super-admin'))->toBeTrue();
 });
+
+/*
+ * Nova 5.12 fails on a list with a type error. The guard refuses it first,
+ * so that this does not depend on Nova.
+ */
+it('refuses a record id sent as a list', function (Closure $id): void {
+    $this->actingAs($this->intruder)
+        ->putJson('/nova-api/tag-users/999', [
+            'resourceId' => $id($this->intruder->id),
+            'name' => 'Intruder',
+            'email' => $this->intruder->email,
+            'roles' => json_encode([['value' => $this->role->id]]),
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($this->intruder)
+        ->deleteJson('/nova-api/users/detach?viaResource=users&viaRelationship=posts', [
+            'viaResourceId' => $id($this->manager->id),
+            'resources' => 'all',
+        ])
+        ->assertForbidden();
+
+    expect($this->intruder->fresh()->hasRole('super-admin'))->toBeFalse();
+})->with([
+    'list' => [static fn (int $id): array => [$id]],
+    'text that casts to an id' => [static fn (int $id): array => ["{$id}abc"]],
+    'nested' => [static fn (int $id): array => [[$id]]],
+]);

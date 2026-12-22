@@ -17,7 +17,11 @@ use WeakMap;
  */
 final class RefusedPivotWrites
 {
-    private const TARGET = '/^\s*(?:insert\s+(?:or\s+\w+\s+|ignore\s+)?into|replace\s+into|update|delete\s+(?:.*?\s)?from|truncate(?:\s+table)?)\s+([^\s(;]+)/is';
+    /**
+     * The table a statement writes: the first one it names, never one of a
+     * subquery. MySQL and SQL Server may put an alias or a limit before `from`.
+     */
+    private const TARGET = '/^\s*(?:insert\s+(?:or\s+\w+\s+|ignore\s+)?into|replace\s+into|update|delete\s+(?:(?!from\s)\S+\s+){0,2}from|truncate(?:\s+table)?)\s+([^\s(;]+)/is';
 
     /**
      * The tables refused now, per connection. A connection keeps its

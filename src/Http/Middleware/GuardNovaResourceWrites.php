@@ -58,11 +58,28 @@ class GuardNovaResourceWrites
             return $next($request);
         }
 
-        abort_if($this->writesRolesOrPermissions($request), 403, self::REFUSAL);
+        abort_if($this->hidesRecord($request) || $this->writesRolesOrPermissions($request), 403, self::REFUSAL);
 
         $unchanged = $this->unchangedTagRelations($request);
 
         return $unchanged === [] ? $next($request) : RefusedPivotWrites::during($unchanged, static fn (): Response => $next($request));
+    }
+
+    /**
+     * An id that is a list names no single record to check. Nova 5.12 fails on
+     * one with a type error; refusing it here does not rely on that.
+     */
+    private function hidesRecord(Request $request): bool
+    {
+        $input = $request->all();
+
+        foreach (array_filter(self::RESOURCE_NAMES) as $idName) {
+            if (isset($input[$idName]) && ! is_scalar($input[$idName])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function writesRolesOrPermissions(Request $request): bool
